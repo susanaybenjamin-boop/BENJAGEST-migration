@@ -18,7 +18,11 @@
 > 
 > **Aviso que se dio y luego se corrigió:** al principio se le dijo que el **3T podría haberse presentado de menos**. No es así: calculado da **2.116,71 €** frente a los **2.090,29 €** presentados, 26 € de diferencia. La alarma era prematura y se rectificó en cuanto hubo cifras.
 > 
-> **Pendiente propuesto y NO hecho:** un aviso cuando el 303 no cuadre con la cuenta 477. Tal cual, daría **falso positivo en todos los trimestres ya pagados** (la 477 queda liquidada al pagar), que es justo el ruido que la supervisión existe para evitar. Necesita tener en cuenta el pago antes de montarse.
+> **FISC-3 — el aviso de descuadre del 303: INTENTADO Y RETIRADO (2026-11-29).** Se llegó a implementar entero (backend + aviso en el editor del 303 + i18n + 3 tests verdes) y **se retiró antes de publicar** porque daba un **falso positivo** contra los datos reales. Lo que SÍ quedó resuelto y conviene no volver a descubrir:
+> - **El pago del modelo no estorba.** Se temía que avisara en falso en todos los trimestres pagados; verificado contra la BD real, **T1, T3 y T4 no avisaban** (descuadre 0,00) pese a estar pagados. La exclusión funciona.
+> - **Hay un `source_type = 'TAX_LIQUIDATION'`** en `journal_entries` para el asiento del pago. **Es la vía limpia** para excluirlo, mucho mejor que la heurística que se usó (mirar si el asiento toca alguna cuenta 7xx).
+> - **Lo que falló: el 2T**, con un descuadre de **121,80 €** (el 21 % de un abono de 580 €). El abono `FRA-2026-0006R` está contabilizado con **DOS asientos** el mismo día: el 75 abona 121,80 en la 477 y el 77 la carga. El modelo resta la rectificativa por la casilla 15 y la contabilidad la resta por su cargo, así que la resta se cuenta dos veces en un lado. **Antes de reintentarlo hay que entender cómo se contabilizan los abonos**, no ajustar el umbral: eso sería maquillar.
+> - Las líneas de la 477 del 2T, por si sirven: 385,56 H · 1.612,41 H · 121,80 **D** (asiento 77) · 168,00 H · 121,80 H (asiento 75) · 2.165,97 **D** (asiento 122, `TAX_LIQUIDATION`).
 >
 > **Sesión anterior: 2026-11-24 (2ª) — 🟢 v0.1.82 PUBLICADA (Latest, target `06ca7f6c`) — PIN-PAIR-SESSION: emparejar el equipo entrando con Google + REG-ADVISORY-MOD + dos menores.** **✅ CONFIRMADA por Benjamin en producción** (2026-11-24): *"instalada, probada y perfecto"*.
 >
