@@ -519,6 +519,91 @@ public class AeatExtraModelsService {
      *  debe seguir VALIDATED — una venta anulada (VOIDED/CANCELLED) cuyo
      *  asiento quedara POSTED no puede seguir repercutiendo IVA. Los asientos
      *  manuales (sin factura detrás) siguen contando. */
+    /**
+     * FISC-1 (2026-11-29) — IVA REPERCUTIDO del trimestre tomado de las
+     * <b>FACTURAS de venta</b>, no del {@code vat_rate} de las líneas del
+     * asiento.
+     *
+     * <p><b>Por qué se cambió.</b> El 303 derivaba la cuota del campo
+     * {@code vat_rate} de cada línea 7xx del asiento. Ese campo puede quedar
+     * vacío, y cuando lo está <b>el IVA de esa venta desaparece del modelo sin
+     * que nada avise</b>. Pasó en producción: en el 4T de 2026, de nueve
+     * facturas validadas e idénticas, ocho tenían el campo a NULL. El 303
+     * calculaba 220,50 € de cuota devengada en lugar de 1.937,25 € — se
+     * perdían <b>1.716,75 €</b> (8.175 € de base al 21 %). Lo mismo en el 3T,
+     * con 9.307 € de base. El cuadro de mando de Contabilidad daba la cifra
+     * correcta porque lee la cuenta 477 directamente, y de ahí el descuadre que
+     * Benjamin detectó en el simulador.
+     *
+     * <p>La factura es la fuente fiable: {@code vat_percent} y {@code line_vat}
+     * son obligatorios en cada línea y son los que salen impresos en el PDF que
+     * tiene el cliente. La cuota se SUMA, no se deriva de la base: así el
+     * modelo declara exactamente lo que dice la factura, sin diferencias de
+     * redondeo línea a línea.
+     *
+     * <p>Se excluyen rectificativas y abonos, que van a las casillas 14/15 como
+     * antes.
+     */
+    private static final String SALES_VAT_FROM_INVOICES_SQL = """
+            SELECT
+              COALESCE(SUM(CASE WHEN ABS(sil.vat_percent - 4) < 1
+                            THEN sil.line_subtotal ELSE 0 END), 0) AS base04,
+              COALESCE(SUM(CASE WHEN ABS(sil.vat_percent - 10) < 1
+                            THEN sil.line_subtotal ELSE 0 END), 0) AS base10,
+              COALESCE(SUM(CASE WHEN ABS(sil.vat_percent - 21) < 1
+                            THEN sil.line_subtotal ELSE 0 END), 0) AS base21,
+              COALESCE(SUM(CASE WHEN ABS(sil.vat_percent - 4) >= 1
+                                 AND ABS(sil.vat_percent - 10) >= 1
+                                 AND ABS(sil.vat_percent - 21) >= 1
+                            THEN sil.line_subtotal ELSE 0 END), 0) AS base_otros,
+              COALESCE(SUM(CASE WHEN ABS(sil.vat_percent - 4) >= 1
+                                 AND ABS(sil.vat_percent - 10) >= 1
+                                 AND ABS(sil.vat_percent - 21) >= 1
+                            THEN sil.line_vat ELSE 0 END), 0) AS cuota_otros,
+              COALESCE(SUM(sil.line_vat), 0) AS cuota_total
+              FROM sales_invoice_lines sil
+              JOIN sales_invoices si ON si.id = sil.invoice_id
+             WHERE si.company_id = ? AND si.status = 'VALIDATED'
+               AND NOT (si.invoice_type = 'RECTIFYING' OR si.subtotal < 0)
+               AND YEAR(si.invoice_date) = ?
+               AND MONTH(si.invoice_date) BETWEEN ? AND ?""";
+
+    /**
+     * FISC-1 — ventas contabilizadas a mano, SIN factura detrás. Son pocas pero
+     * existen (en producción, 580 € en 2026) y antes sí entraban en el modelo,
+     * así que leer solo las facturas las habría perdido. Base del haber de 7xx
+     * y cuota del haber de 477, sin depender tampoco de {@code vat_rate}.
+     */
+    private static final String SALES_VAT_MANUAL_SQL = """
+            SELECT
+              COALESCE(SUM(CASE WHEN a.code LIKE '7%' AND a.code NOT LIKE '477%'
+                            THEN l.credit - l.debit ELSE 0 END), 0) AS base,
+              COALESCE(SUM(CASE WHEN a.code LIKE '477%'
+                            THEN l.credit - l.debit ELSE 0 END), 0) AS cuota
+              FROM journal_entry_lines l
+              JOIN journal_entries e ON e.id = l.journal_entry_id
+              JOIN accounting_accounts a ON a.id = l.account_id
+             WHERE e.company_id = ? AND e.status = 'POSTED'
+               AND (a.code LIKE '7%' OR a.code LIKE '477%')
+               AND NOT EXISTS (SELECT 1 FROM sales_invoices sv WHERE sv.id = e.source_id)
+               AND e.source_type <> 'SALES_INVOICE'
+               -- El asiento tiene que ser UNA VENTA de verdad: con una linea de
+               -- ingresos en el haber. Sin esta condicion se colaba el asiento
+               -- del PAGO del propio 303, que carga la 477 para liquidarla; su
+               -- importe entraba en negativo y ANULABA el IVA repercutido del
+               -- trimestre. Se vio en produccion: T1 a T3 daban 0,00 de cuota
+               -- devengada porque esos modelos ya estaban pagados, y el 4T no
+               -- porque aun no lo estaba. Lo apunto Benjamin: "ten en cuenta
+               -- que se hacen los pagos de los modelos, quizas por eso te sale
+               -- a cero".
+               AND EXISTS (SELECT 1 FROM journal_entry_lines lv
+                             JOIN accounting_accounts av ON av.id = lv.account_id
+                            WHERE lv.journal_entry_id = e.id
+                              AND av.code LIKE '7%' AND av.code NOT LIKE '477%'
+                              AND lv.credit > 0)
+               AND YEAR(e.entry_date) = ?
+               AND MONTH(e.entry_date) BETWEEN ? AND ?""";
+
     private static final String SALES_VAT_BY_RATE_SQL = """
             SELECT
               COALESCE(SUM(CASE WHEN ABS(l.vat_rate - 4) < 1 THEN l.credit ELSE 0 END), 0) AS base04,
@@ -561,6 +646,41 @@ public class AeatExtraModelsService {
                    WHERE p.id = e.source_id AND p.vat_deductible_percent = 0)""";
 
     private static BigDecimal nz(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
+
+    /**
+     * FISC-1 — repercutido leído de las facturas. A diferencia de
+     * {@link #mapRepercutido}, la cuota <b>no se deriva</b> de las bases: se usa
+     * la que la propia factura calculó ({@code line_vat}), que es la que figura
+     * en el PDF del cliente.
+     */
+    private static VatBreakdown mapRepercutidoFacturas(java.sql.ResultSet rs, int n)
+            throws java.sql.SQLException {
+        return new VatBreakdown(
+                nz(rs.getBigDecimal("base04")), nz(rs.getBigDecimal("base10")),
+                nz(rs.getBigDecimal("base21")), nz(rs.getBigDecimal("base_otros")),
+                nz(rs.getBigDecimal("cuota_otros")),
+                nz(rs.getBigDecimal("cuota_total")).setScale(2, RoundingMode.HALF_UP));
+    }
+
+    /**
+     * FISC-1 — suma al desglose de las facturas las ventas contabilizadas a
+     * mano. Su base va al cajón de "otros tipos" porque un asiento manual no
+     * dice a qué tipo tributa; su cuota (la 477 del asiento) sí suma al total
+     * devengado, que es lo que importa para el resultado del modelo.
+     *
+     * <p>PURO a propósito, para poder probarlo sin base de datos.
+     */
+    static VatBreakdown sumarVentasManuales(VatBreakdown facturas,
+                                            BigDecimal baseManual, BigDecimal cuotaManual) {
+        BigDecimal base = nz(baseManual);
+        BigDecimal cuota = nz(cuotaManual);
+        if (base.signum() == 0 && cuota.signum() == 0) return facturas;
+        return new VatBreakdown(
+                facturas.base04(), facturas.base10(), facturas.base21(),
+                facturas.baseOtros().add(base),
+                facturas.cuotaOtros().add(cuota),
+                facturas.totalIva().add(cuota).setScale(2, RoundingMode.HALF_UP));
+    }
 
     /** Repercutido: bases por tipo desde 7xx; la cuota se deriva (base × tipo). */
     private static VatBreakdown mapRepercutido(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
@@ -736,12 +856,17 @@ public class AeatExtraModelsService {
         // Excluye del régimen general las rectificativas y los abonos (van a
         // la casilla 14/15). Un abono importado como HISTORICAL no conserva el
         // tipo RECTIFYING, así que lo detectamos también por subtotal < 0.
-        VatBreakdown rep = jdbcTemplate.queryForObject(SALES_VAT_BY_RATE_SQL
-                + " AND MONTH(e.entry_date) BETWEEN ? AND ?"
-                + " AND NOT EXISTS (SELECT 1 FROM sales_invoices si"
-                + "   WHERE si.id = e.source_id AND (si.invoice_type = 'RECTIFYING' OR si.subtotal < 0))",
-                AeatExtraModelsService::mapRepercutido,
+        // FISC-1: de las FACTURAS (vat_percent / line_vat), que es donde el dato
+        // es fiable. Ver SALES_VAT_FROM_INVOICES_SQL para el porqué.
+        VatBreakdown repFacturas = jdbcTemplate.queryForObject(
+                SALES_VAT_FROM_INVOICES_SQL,
+                AeatExtraModelsService::mapRepercutidoFacturas,
                 companyId, year, mFrom, mTo);
+        // Y las ventas metidas como asiento a mano, que no tienen factura.
+        BigDecimal[] manualVenta = jdbcTemplate.queryForObject(SALES_VAT_MANUAL_SQL,
+                (rs, n) -> new BigDecimal[]{nz(rs.getBigDecimal("base")), nz(rs.getBigDecimal("cuota"))},
+                companyId, year, mFrom, mTo);
+        VatBreakdown rep = sumarVentasManuales(repFacturas, manualVenta[0], manualVenta[1]);
 
         // Modificación de bases y cuotas (casillas 14/15): rectificativas y
         // abonos del trimestre (base y cuota, con su signo). Cubre tanto las
@@ -968,6 +1093,20 @@ public class AeatExtraModelsService {
                  WHERE company_id = ? AND YEAR(invoice_date) = ?
                    AND MONTH(invoice_date) <= ? AND status = 'VALIDATED'
                 """, BigDecimal.class, companyId, year, mTo);
+        // FISC-2 (2026-11-29): ventas contabilizadas a mano, sin factura. Si se
+        // suman los gastos sin factura (abajo) y estas no, el rendimiento sale
+        // sesgado a la baja y el cliente pagaria de menos.
+        ingresos = nz(ingresos).add(jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(l.credit - l.debit), 0)
+                  FROM journal_entry_lines l
+                  JOIN journal_entries e ON e.id = l.journal_entry_id
+                  JOIN accounting_accounts a ON a.id = l.account_id
+                 WHERE e.company_id = ? AND e.status = 'POSTED'
+                   AND a.code LIKE '7%' AND a.code NOT LIKE '477%'
+                   AND e.source_type <> 'SALES_INVOICE'
+                   AND NOT EXISTS (SELECT 1 FROM sales_invoices sv WHERE sv.id = e.source_id)
+                   AND YEAR(e.entry_date) = ? AND MONTH(e.entry_date) <= ?
+                """, BigDecimal.class, companyId, year, mTo)).setScale(2, RoundingMode.HALF_UP);
         // OPTYPE + DEDUC (2026-07-09): el gasto del 130 de cada factura es
         //   (base + IVA NO deducible) × % deducible IRPF
         // donde el % IRPF es el explícito de la factura (irpf_deductible_percent)
@@ -988,6 +1127,33 @@ public class AeatExtraModelsService {
                    AND MONTH(invoice_date) <= ?
                    AND status = 'POSTED'
                 """, BigDecimal.class, companyId, year, mTo);
+        // FISC-2 (2026-11-29) — gastos contabilizados SIN factura de compra
+        // detras. El caso de siempre son las NOMINAS: sueldos (640) y la
+        // Seguridad Social a cargo de la empresa (642) se contabilizan con un
+        // asiento, no con una factura, y son gasto deducible en IRPF de pleno
+        // derecho. Al leer solo purchase_invoices, el 130 no los veia y el
+        // rendimiento salia inflado: en produccion se perdian unos 2.341 EUR de
+        // 2026, que son ~445 EUR de mas a pagar en el 4T.
+        //
+        // Manda la CUENTA (irpf_deductible_default), igual que para las
+        // facturas (modelo IRPF-DED): una subcuenta de vehiculo no deduce
+        // aunque se contabilice a mano.
+        //
+        // La doble condicion del NOT EXISTS es la misma que usa el 303 para los
+        // 472 manuales: un asiento puede pertenecer a una factura por source_id
+        // o por el vinculo inverso journal_entry_id, y sin las dos el gasto se
+        // contaria DOS veces.
+        gastos = nz(gastos).add(jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(l.debit - l.credit), 0)
+                  FROM journal_entry_lines l
+                  JOIN journal_entries e ON e.id = l.journal_entry_id
+                  JOIN accounting_accounts a ON a.id = l.account_id
+                 WHERE e.company_id = ? AND e.status = 'POSTED'
+                   AND a.code LIKE '6%' AND a.irpf_deductible_default = TRUE
+                   AND NOT EXISTS (SELECT 1 FROM purchase_invoices p
+                       WHERE p.id = e.source_id OR p.journal_entry_id = e.id)
+                   AND YEAR(e.entry_date) = ? AND MONTH(e.entry_date) <= ?
+                """, BigDecimal.class, companyId, year, mTo));
         gastos = gastos.setScale(2, RoundingMode.HALF_UP);
         // Retenciones IRPF que los clientes practicaron al autónomo en sus
         // facturas emitidas (acumulado del año).
