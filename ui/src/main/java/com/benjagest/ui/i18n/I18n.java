@@ -300,6 +300,10 @@ public final class I18n {
                 case "list.filter.label.status" -> "Status:";
                 case "list.filter.label.collection" -> "Collection:";
                 case "list.filter.label.type" -> "Type:";
+                case "list.filter.label.year" -> "Year:";
+                case "list.filter.label.period" -> "Period:";
+                case "list.filter.label.customer" -> "Customer:";
+                case "list.filter.customer.prompt" -> "Name or tax ID";
                 case "list.action.proforma_to_draft" -> "To draft";
                 case "list.action.proforma_to_validated" -> "Convert";
                 case "list.dialog.proforma.convert_draft.title" -> "Convert proforma to draft invoice";
@@ -1653,6 +1657,10 @@ public final class I18n {
             case "list.filter.label.status" -> "Estado:";
             case "list.filter.label.collection" -> "Cobro:";
             case "list.filter.label.type" -> "Tipo:";
+            case "list.filter.label.year" -> "Año:";
+            case "list.filter.label.period" -> "Periodo:";
+            case "list.filter.label.customer" -> "Cliente:";
+            case "list.filter.customer.prompt" -> "Nombre o NIF";
             case "list.action.proforma_to_draft" -> "A borrador";
             case "list.action.proforma_to_validated" -> "Convertir";
             case "list.dialog.proforma.convert_draft.title" -> "Convertir proforma en borrador";

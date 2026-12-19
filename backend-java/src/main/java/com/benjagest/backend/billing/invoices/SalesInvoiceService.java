@@ -98,8 +98,21 @@ public class SalesInvoiceService {
                                    String customerIdFilter,
                                    String invoiceTypeFilter,
                                    int limit) {
+        return list(statusFilter, paymentStatusFilter, customerIdFilter, invoiceTypeFilter,
+                limit, null, null, null);
+    }
+
+    /** FAC-FILTROS — además, rango de fechas de factura y texto de cliente. */
+    public List<SalesInvoice> list(String statusFilter,
+                                   String paymentStatusFilter,
+                                   String customerIdFilter,
+                                   String invoiceTypeFilter,
+                                   int limit,
+                                   java.time.LocalDate dateFrom,
+                                   java.time.LocalDate dateTo,
+                                   String customerText) {
         return repository.findAll(statusFilter, paymentStatusFilter, customerIdFilter,
-                invoiceTypeFilter, limit);
+                invoiceTypeFilter, limit, dateFrom, dateTo, customerText);
     }
 
     /**

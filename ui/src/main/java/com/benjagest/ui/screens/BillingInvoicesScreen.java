@@ -75,6 +75,13 @@ public class BillingInvoicesScreen extends ScreenBase {
     private ComboBox<String> billingStatusFilter;
     private ComboBox<String> billingPaymentFilter;
     private ComboBox<String> billingTypeFilter;
+    // FAC-FILTROS — año, periodo (año completo / trimestre / mes) y cliente.
+    private ComboBox<String> billingYearFilter;
+    private ComboBox<String> billingPeriodFilter;
+    private TextField billingCustomerFilter;
+    private boolean resettingFilters;
+    private javafx.animation.PauseTransition customerDebounce;
+    private static final String PERIOD_YEAR = "YEAR";
     private TableView<SalesInvoiceSummary> billingTable;
 
     public BillingInvoicesScreen(BillingApiClient billingApiClient,
@@ -159,6 +166,45 @@ public class BillingInvoicesScreen extends ScreenBase {
         }
         paymentFilterIntent = null;
 
+        // FAC-FILTROS — año + periodo + cliente. Se aplican solos al cambiarlos
+        // (el cliente, al dejar de escribir), sin pulsar "Aplicar filtros".
+        billingYearFilter = new ComboBox<>();
+        billingYearFilter.getItems().add(t("list.filter.all"));
+        int thisYear = LocalDate.now().getYear();
+        for (int y = thisYear; y >= thisYear - 6; y--) billingYearFilter.getItems().add(String.valueOf(y));
+        billingYearFilter.getSelectionModel().selectFirst();
+        billingYearFilter.getStyleClass().add("form-input");
+
+        billingPeriodFilter = new ComboBox<>();
+        billingPeriodFilter.getItems().addAll(PERIOD_YEAR, "Q1", "Q2", "Q3", "Q4");
+        for (int m = 1; m <= 12; m++) billingPeriodFilter.getItems().add(String.format("M%02d", m));
+        billingPeriodFilter.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String code) { return periodLabel(code); }
+            @Override public String fromString(String txt) { return txt; }
+        });
+        billingPeriodFilter.setValue(PERIOD_YEAR);
+        billingPeriodFilter.getStyleClass().add("form-input");
+        // Sin año elegido el periodo no tiene sentido: se desactiva.
+        billingPeriodFilter.setDisable(true);
+
+        billingCustomerFilter = new TextField();
+        billingCustomerFilter.setPromptText(t("list.filter.customer.prompt"));
+        billingCustomerFilter.setPrefColumnCount(14);
+        customerDebounce = new javafx.animation.PauseTransition(javafx.util.Duration.millis(350));
+        customerDebounce.setOnFinished(ev -> reloadInvoices());
+        billingCustomerFilter.textProperty().addListener((o, ov, nv) -> {
+            if (!resettingFilters) customerDebounce.playFromStart();
+        });
+
+        billingYearFilter.setOnAction(ev -> {
+            billingPeriodFilter.setDisable(selectedYear() == null);
+            autoReload();
+        });
+        billingPeriodFilter.setOnAction(ev -> autoReload());
+        billingStatusFilter.setOnAction(ev -> autoReload());
+        billingPaymentFilter.setOnAction(ev -> autoReload());
+        billingTypeFilter.setOnAction(ev -> autoReload());
+
         Button apply = new Button(t("list.filter.apply"));
         apply.setGraphic(icon("fas-filter"));
         apply.setOnAction(event -> reloadInvoices());
@@ -166,9 +212,18 @@ public class BillingInvoicesScreen extends ScreenBase {
         Button reset = new Button(t("list.filter.reset"));
         reset.setGraphic(icon("fas-sync-alt"));
         reset.setOnAction(event -> {
-            billingStatusFilter.getSelectionModel().selectFirst();
-            billingPaymentFilter.getSelectionModel().selectFirst();
-            billingTypeFilter.getSelectionModel().selectFirst();
+            resettingFilters = true;
+            try {
+                billingStatusFilter.getSelectionModel().selectFirst();
+                billingPaymentFilter.getSelectionModel().selectFirst();
+                billingTypeFilter.getSelectionModel().selectFirst();
+                billingYearFilter.getSelectionModel().selectFirst();
+                billingPeriodFilter.setValue(PERIOD_YEAR);
+                billingPeriodFilter.setDisable(true);
+                billingCustomerFilter.clear();
+            } finally {
+                resettingFilters = false;
+            }
             reloadInvoices();
         });
 
@@ -193,6 +248,9 @@ public class BillingInvoicesScreen extends ScreenBase {
         // pegada a su control en un grupo, y los grupos pasan de línea si no caben en
         // el ancho de la ventana (portátil), en vez de cortarse a la derecha sin scroll.
         javafx.scene.layout.FlowPane filters = actionFlow(
+                filterGroup(t("list.filter.label.year"), billingYearFilter),
+                filterGroup(t("list.filter.label.period"), billingPeriodFilter),
+                filterGroup(t("list.filter.label.customer"), billingCustomerFilter),
                 filterGroup(t("list.filter.label.status"), billingStatusFilter),
                 filterGroup(t("list.filter.label.collection"), billingPaymentFilter),
                 filterGroup(t("list.filter.label.type"), billingTypeFilter),
@@ -990,10 +1048,15 @@ public class BillingInvoicesScreen extends ScreenBase {
         String status = mapAllOrValue(billingStatusFilter.getValue());
         String payment = mapAllOrValue(billingPaymentFilter.getValue());
         String type = billingTypeFilter == null ? null : mapAllOrValue(billingTypeFilter.getValue());
+        LocalDate[] range = selectedRange();
+        String customer = billingCustomerFilter == null ? null : billingCustomerFilter.getText();
+        // Con un periodo elegido se traen todas las de ese periodo (hasta 500).
+        int limit = range[0] != null ? 500 : 200;
         Task<List<SalesInvoiceSummary>> task = new Task<>() {
             @Override
             protected List<SalesInvoiceSummary> call() throws Exception {
-                return billingApiClient.listInvoices(status, payment, type, 200);
+                return billingApiClient.listInvoices(status, payment, type, limit,
+                        range[0], range[1], customer);
             }
         };
         task.setOnSucceeded(event -> billingTable.setItems(FXCollections.observableArrayList(task.getValue())));
@@ -1043,6 +1106,53 @@ public class BillingInvoicesScreen extends ScreenBase {
             case "PROFORMA" -> t("editor.kind.proforma");
             case "RECTIFYING" -> t("editor.kind.rectifying");
             case "HISTORICAL" -> t("editor.kind.historical");
+            default -> code;
+        };
+    }
+
+    private void autoReload() {
+        if (!resettingFilters) reloadInvoices();
+    }
+
+    private Integer selectedYear() {
+        String v = billingYearFilter == null ? null : mapAllOrValue(billingYearFilter.getValue());
+        if (v == null) return null;
+        try { return Integer.parseInt(v); } catch (NumberFormatException ex) { return null; }
+    }
+
+    /** FAC-FILTROS — [desde, hasta] del año/periodo elegido; [null, null] = sin fecha. */
+    private LocalDate[] selectedRange() {
+        Integer year = selectedYear();
+        if (year == null) return new LocalDate[] {null, null};
+        String code = billingPeriodFilter == null ? PERIOD_YEAR : billingPeriodFilter.getValue();
+        if (code == null || PERIOD_YEAR.equals(code)) {
+            return new LocalDate[] {LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31)};
+        }
+        if (code.startsWith("Q")) {
+            int q = Integer.parseInt(code.substring(1));
+            LocalDate from = LocalDate.of(year, (q - 1) * 3 + 1, 1);
+            return new LocalDate[] {from, from.plusMonths(3).minusDays(1)};
+        }
+        LocalDate from = LocalDate.of(year, Integer.parseInt(code.substring(1)), 1);
+        return new LocalDate[] {from, from.withDayOfMonth(from.lengthOfMonth())};
+    }
+
+    /** Texto del periodo: "Año completo", "1T (ene-mar)"…, "Enero"… (igual que Cuadro de mando). */
+    private String periodLabel(String code) {
+        if (code == null) return "";
+        if (code.startsWith("M") && code.length() == 3) {
+            String name = java.time.Month.of(Integer.parseInt(code.substring(1)))
+                    .getDisplayName(java.time.format.TextStyle.FULL_STANDALONE,
+                            com.benjagest.ui.i18n.I18n.current() == com.benjagest.ui.model.Language.EN
+                                    ? java.util.Locale.ENGLISH : java.util.Locale.forLanguageTag("es-ES"));
+            return name.substring(0, 1).toUpperCase() + name.substring(1);
+        }
+        return switch (code) {
+            case PERIOD_YEAR -> t("accounting.fin.period.year");
+            case "Q1" -> t("accounting.fin.period.q1");
+            case "Q2" -> t("accounting.fin.period.q2");
+            case "Q3" -> t("accounting.fin.period.q3");
+            case "Q4" -> t("accounting.fin.period.q4");
             default -> code;
         };
     }

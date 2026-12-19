@@ -48,6 +48,8 @@ import org.springframework.web.bind.annotation.RestController;
  *   status        DRAFT | VALIDATED | CANCELLED | VOIDED
  *   paymentStatus PENDING | PARTIAL | PAID | OVERDUE
  *   customerId    UUID del cliente
+ *   customer      texto: parte del nombre o del NIF del cliente
+ *   dateFrom/dateTo  fecha de factura (yyyy-MM-dd, incluidas)
  *   limit         1..500 (default 100)
  */
 @RestController
@@ -91,8 +93,23 @@ public class SalesInvoiceController {
                                    @RequestParam(value = "paymentStatus", required = false) String paymentStatus,
                                    @RequestParam(value = "customerId", required = false) String customerId,
                                    @RequestParam(value = "invoiceType", required = false) String invoiceType,
-                                   @RequestParam(value = "limit", defaultValue = "100") int limit) {
-        return service.list(status, paymentStatus, customerId, invoiceType, limit);
+                                   @RequestParam(value = "limit", defaultValue = "100") int limit,
+                                   // FAC-FILTROS: año / trimestre / mes (la UI manda el rango) + cliente.
+                                   @RequestParam(value = "dateFrom", required = false) String dateFrom,
+                                   @RequestParam(value = "dateTo", required = false) String dateTo,
+                                   @RequestParam(value = "customer", required = false) String customer) {
+        return service.list(status, paymentStatus, customerId, invoiceType, limit,
+                parseDate(dateFrom), parseDate(dateTo), customer);
+    }
+
+    private static java.time.LocalDate parseDate(String s) {
+        if (s == null || s.isBlank()) return null;
+        try {
+            return java.time.LocalDate.parse(s.trim());
+        } catch (java.time.format.DateTimeParseException ex) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Fecha no valida: " + s);
+        }
     }
 
     @GetMapping("/{id}")

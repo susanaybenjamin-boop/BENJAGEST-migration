@@ -58,7 +58,23 @@ public class BillingApiClient {
                                                   String paymentStatusFilter,
                                                   String invoiceTypeFilter,
                                                   int limit) throws IOException, InterruptedException {
+        return listInvoices(statusFilter, paymentStatusFilter, invoiceTypeFilter, limit, null, null, null);
+    }
+
+    /** FAC-FILTROS — además rango de fechas de factura y texto de cliente (nombre o NIF). */
+    public List<SalesInvoiceSummary> listInvoices(String statusFilter,
+                                                  String paymentStatusFilter,
+                                                  String invoiceTypeFilter,
+                                                  int limit,
+                                                  java.time.LocalDate dateFrom,
+                                                  java.time.LocalDate dateTo,
+                                                  String customerText) throws IOException, InterruptedException {
         StringBuilder url = new StringBuilder(baseUrl + "/billing/invoices?limit=" + limit);
+        if (dateFrom != null) url.append("&dateFrom=").append(dateFrom);
+        if (dateTo != null) url.append("&dateTo=").append(dateTo);
+        if (customerText != null && !customerText.isBlank()) {
+            url.append("&customer=").append(URLEncoder.encode(customerText.trim(), StandardCharsets.UTF_8));
+        }
         if (statusFilter != null && !statusFilter.isBlank()) {
             url.append("&status=").append(URLEncoder.encode(statusFilter, StandardCharsets.UTF_8));
         }

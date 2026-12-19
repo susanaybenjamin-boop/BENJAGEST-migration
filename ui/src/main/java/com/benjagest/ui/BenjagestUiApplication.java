@@ -5494,6 +5494,14 @@ public class BenjagestUiApplication extends Application
      * el mismo camino que un PDF importado (OCR + revisión + guardar gasto).
      */
     private void scanAndImportPurchase() {
+        scanAndImport(f -> processSinglePurchasePdf(f, null));
+    }
+
+    /**
+     * SCAN-VENTAS — escanear y seguir con el PDF resultante; {@code process}
+     * decide si va como gasto (compras) o como factura emitida (ventas).
+     */
+    private void scanAndImport(java.util.function.Consumer<java.io.File> process) {
         java.nio.file.Path work;
         try {
             work = java.nio.file.Files.createTempDirectory("benjagest-scan-");
@@ -5546,7 +5554,7 @@ public class BenjagestUiApplication extends Application
                 showError(t("scan.fail.title"), t("scan.fail.error") + "\n\n" + ex.getMessage());
                 return;
             }
-            processSinglePurchasePdf(pdf.toFile(), null);
+            process.accept(pdf.toFile());
         } finally {
             for (java.nio.file.Path pg : pages) {
                 try { java.nio.file.Files.deleteIfExists(pg); } catch (java.io.IOException ignored) { }
@@ -5718,17 +5726,9 @@ public class BenjagestUiApplication extends Application
 
     private void importPurchasePdfsMulti() {
         // SCAN-1 — elegir de dónde sale la factura: un archivo o el escáner.
-        ButtonType fromFile = new ButtonType(t("purchases.import.source.file"), ButtonBar.ButtonData.YES);
-        ButtonType fromScanner = new ButtonType(t("purchases.import.source.scan"), ButtonBar.ButtonData.NO);
-        ButtonType cancel = new ButtonType(t("common.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
-        Alert source = new Alert(Alert.AlertType.CONFIRMATION,
-                t("purchases.import.source.body"), fromFile, fromScanner, cancel);
-        source.setTitle(t("purchases.import.source.title"));
-        source.setHeaderText(t("purchases.import.source.title"));
-        if (root != null && root.getScene() != null) source.initOwner(root.getScene().getWindow());
-        java.util.Optional<ButtonType> picked = source.showAndWait();
-        if (picked.isEmpty() || picked.get() == cancel) return;
-        if (picked.get() == fromScanner) {
+        String src = askImportSource();
+        if (src == null) return;
+        if ("SCAN".equals(src)) {
             scanAndImportPurchase();
             return;
         }
@@ -5835,7 +5835,32 @@ public class BenjagestUiApplication extends Application
      * cliente la emitió en otro sistema). El diálogo de revisión por
      * PDF incluye el visor con la imagen del PDF a la izquierda.
      */
+    /**
+     * SCAN-1 — ¿la factura sale de un archivo o del escáner? Devuelve
+     * "FILE", "SCAN" o null (cancelado). Lo usan compras y ventas.
+     */
+    private String askImportSource() {
+        ButtonType fromFile = new ButtonType(t("purchases.import.source.file"), ButtonBar.ButtonData.YES);
+        ButtonType fromScanner = new ButtonType(t("purchases.import.source.scan"), ButtonBar.ButtonData.NO);
+        ButtonType cancel = new ButtonType(t("common.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert source = new Alert(Alert.AlertType.CONFIRMATION,
+                t("purchases.import.source.body"), fromFile, fromScanner, cancel);
+        source.setTitle(t("purchases.import.source.title"));
+        source.setHeaderText(t("purchases.import.source.title"));
+        if (root != null && root.getScene() != null) source.initOwner(root.getScene().getWindow());
+        java.util.Optional<ButtonType> picked = source.showAndWait();
+        if (picked.isEmpty() || picked.get() == cancel) return null;
+        return picked.get() == fromScanner ? "SCAN" : "FILE";
+    }
+
     private void importSalesPdfsMulti() {
+        // SCAN-VENTAS — también se puede escanear la factura emitida.
+        String src = askImportSource();
+        if (src == null) return;
+        if ("SCAN".equals(src)) {
+            scanAndImport(f -> processSingleSalesPdf(f, ""));
+            return;
+        }
         javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
         chooser.setTitle(t("sales.action.import_multi"));
         chooser.getExtensionFilters().add(
@@ -5845,29 +5870,34 @@ public class BenjagestUiApplication extends Application
         if (files == null || files.isEmpty()) return;
         int total = files.size();
         for (int i = 0; i < total; i++) {
-            java.io.File f = files.get(i);
+            processSingleSalesPdf(files.get(i), "  (" + (i + 1) + "/" + total + ")");
+        }
+    }
+
+    /** Lee un PDF de factura emitida y abre su revisión (una por factura del PDF). */
+    private void processSingleSalesPdf(java.io.File f, String progress) {
+        {
             byte[] bytes;
             try {
                 bytes = java.nio.file.Files.readAllBytes(f.toPath());
             } catch (Exception ex) {
                 showError(t("purchases.import.fail.title"),
                         t("purchases.import.fail.body"));
-                continue;
+                return;
             }
             String json;
             try {
                 json = uploadPdfForExtraction(f);
             } catch (Exception ex) {
                 showError(t("purchases.import.fail.title"), pdfImportErrorMessage(f, ex));
-                continue;
+                return;
             }
             // El extractor está enfocado en compras (NIF emisor =
             // proveedor). En ventas reinterpretamos:
             //   emitterNif/supplierName → NIF/nombre del CLIENTE.
             // Los demás campos (fecha, base, IVA, total, nº) valen igual.
-            String progress = "  (" + (i + 1) + "/" + total + ")";
             List<String> invoices = splitJsonArrayObjects(json);
-            if (invoices.isEmpty()) continue;
+            if (invoices.isEmpty()) return;
             for (int j = 0; j < invoices.size(); j++) {
                 String label = f.getName() + progress
                         + (invoices.size() > 1
