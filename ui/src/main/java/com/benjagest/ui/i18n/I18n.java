@@ -652,6 +652,10 @@ public final class I18n {
                 case "purchases.import.fail.no_text" -> "No readable text was found in the PDF, not even with OCR. Check that the scan is sharp and upright, or enter the expense by hand.";
                 case "purchases.import.fail.session" -> "Your session has expired. Sign in again and repeat the import.";
                 case "purchases.import.reading.title" -> "Reading invoice";
+                case "purchases.possible_dup.title" -> "This expense may already be recorded";
+                case "purchases.possible_dup.body" -> "There is already an expense that looks like the same one:\n\nSupplier: {supplier}\nInvoice no.: {number}\nDate: {date}\nTotal: {total}\n\nIf it is the same invoice, do not save it again. Save it anyway?";
+                case "purchases.possible_dup.save_anyway" -> "Save anyway";
+                case "purchases.possible_dup.dont_save" -> "Do not save";
                 case "purchases.import.source.title" -> "Import invoice";
                 case "purchases.import.source.body" -> "Where is the invoice? Choose one or more PDF files, or scan it now with the scanner connected to this computer.";
                 case "purchases.import.source.file" -> "Choose PDF files";
@@ -1999,6 +2003,10 @@ public final class I18n {
             case "purchases.import.fail.no_text" -> "No se ha encontrado texto legible en el PDF, ni siquiera con OCR. Comprueba que el escaneo esté nítido y derecho, o mete el gasto a mano.";
             case "purchases.import.fail.session" -> "La sesión ha caducado. Vuelve a entrar y repite la importación.";
             case "purchases.import.reading.title" -> "Leyendo factura";
+            case "purchases.possible_dup.title" -> "Puede que este gasto ya esté metido";
+            case "purchases.possible_dup.body" -> "Ya hay un gasto que parece el mismo:\n\nProveedor: {supplier}\nNº factura: {number}\nFecha: {date}\nTotal: {total}\n\nSi es la misma factura, no la guardes otra vez. ¿Guardarlo igualmente?";
+            case "purchases.possible_dup.save_anyway" -> "Guardar igualmente";
+            case "purchases.possible_dup.dont_save" -> "No guardar";
             case "purchases.import.source.title" -> "Importar factura";
             case "purchases.import.source.body" -> "¿De dónde sale la factura? Elige uno o varios PDF, o escanéala ahora con el escáner conectado a este ordenador.";
             case "purchases.import.source.file" -> "Elegir archivos PDF";

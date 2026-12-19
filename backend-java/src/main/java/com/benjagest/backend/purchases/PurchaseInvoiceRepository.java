@@ -140,8 +140,9 @@ public class PurchaseInvoiceRepository {
             args.add(status);
         }
         if (supplierNif != null && !supplierNif.isBlank()) {
-            sql.append(" AND supplier_nif = ?");
-            args.add(supplierNif.toUpperCase());
+            // DUP-GUARDAR: "23803500 H" = "23803500H" (gastos antiguos con espacio).
+            sql.append(" AND " + PurchaseInvoiceService.nifSql("supplier_nif") + " = ?");
+            args.add(PurchaseInvoiceService.normalize(supplierNif));
         }
         sql.append(" ORDER BY invoice_date DESC, created_at DESC");
         return jdbcTemplate.query(sql.toString(), this::map, args.toArray());

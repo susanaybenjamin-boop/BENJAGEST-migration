@@ -4628,10 +4628,15 @@ public class BenjagestUiApplication extends Application
             saveBtn.setDisable(true);
             Task<PurchaseInvoiceApiClient.SaveOutcome> saveTask = new Task<>() {
                 @Override protected PurchaseInvoiceApiClient.SaveOutcome call() throws Exception {
-                    return purchasesApi.save(p);
+                    return savePurchaseConfirmingDuplicates(p);
                 }
             };
             saveTask.setOnSucceeded(e -> {
+                if (saveTask.getValue().possibleDuplicate()) {
+                    // DUP-GUARDAR: el usuario dijo "No guardar". Nada que hacer.
+                    saveBtn.setDisable(false);
+                    return;
+                }
                 com.benjagest.ui.support.RefreshBus.emit(
                         com.benjagest.ui.support.RefreshBus.TOPIC_PURCHASES,
                         com.benjagest.ui.support.RefreshBus.TOPIC_JOURNAL);
@@ -5638,6 +5643,61 @@ public class BenjagestUiApplication extends Application
         return ScanPreviewChoice.CANCEL;
     }
 
+    /**
+     * DUP-GUARDAR (2026-12-19) — guarda un gasto y, si el servidor ve uno que
+     * parece el mismo, pregunta "¿Guardar igualmente?" (por defecto NO).
+     * Se llama desde el hilo de fondo; la pregunta se hace en el de JavaFX.
+     * Si el usuario dice que no, devuelve el resultado con possibleDuplicate.
+     */
+    private com.benjagest.ui.service.PurchaseInvoiceApiClient.SaveOutcome savePurchaseConfirmingDuplicates(
+            com.benjagest.ui.service.PurchaseInvoiceApiClient.SavePayload p) throws Exception {
+        var outcome = purchasesApi.save(p);
+        if (!outcome.possibleDuplicate()) return outcome;
+        var existing = outcome.invoice();
+        java.util.concurrent.CompletableFuture<Boolean> answer = new java.util.concurrent.CompletableFuture<>();
+        Platform.runLater(() -> {
+            try {
+                answer.complete(confirmPossibleDuplicate(existing));
+            } catch (RuntimeException ex) {
+                answer.complete(false);
+            }
+        });
+        if (!answer.get()) return outcome;
+        p.force = true;
+        return purchasesApi.save(p);
+    }
+
+    private boolean confirmPossibleDuplicate(com.benjagest.ui.model.PurchaseInvoiceEntry e) {
+        String dash = "-";
+        String supplier = e == null ? dash
+                : (e.supplierName() == null || e.supplierName().isBlank() ? dash : e.supplierName())
+                  + (e.supplierNif() == null || e.supplierNif().isBlank() ? "" : " (" + e.supplierNif() + ")");
+        String number = e == null || e.invoiceNumber() == null || e.invoiceNumber().isBlank() ? dash : e.invoiceNumber();
+        String date = e == null || e.invoiceDate() == null ? dash
+                : e.invoiceDate().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        String total = e == null || e.totalAmount() == null ? dash
+                : String.format(java.util.Locale.forLanguageTag("es-ES"), "%,.2f \u20ac", e.totalAmount());
+        ButtonType saveAnyway = new ButtonType(t("purchases.possible_dup.save_anyway"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType dontSave = new ButtonType(t("purchases.possible_dup.dont_save"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert a = new Alert(Alert.AlertType.WARNING,
+                t("purchases.possible_dup.body")
+                        .replace("{supplier}", supplier)
+                        .replace("{number}", number)
+                        .replace("{date}", date)
+                        .replace("{total}", total),
+                dontSave, saveAnyway);
+        a.setTitle(t("purchases.possible_dup.title"));
+        a.setHeaderText(t("purchases.possible_dup.title"));
+        a.getDialogPane().setPrefSize(520, 330);
+        ((Button) a.getDialogPane().lookupButton(saveAnyway)).setDefaultButton(false);
+        ((Button) a.getDialogPane().lookupButton(dontSave)).setDefaultButton(true);
+        javafx.stage.Window owner = javafx.stage.Window.getWindows().stream()
+                .filter(javafx.stage.Window::isFocused).findFirst()
+                .orElse(root != null && root.getScene() != null ? root.getScene().getWindow() : null);
+        if (owner != null) a.initOwner(owner);
+        return a.showAndWait().orElse(dontSave) == saveAnyway;
+    }
+
     /** Traduce los errores típicos de WIA a algo que se entienda. */
     private String scanErrorMessage(String detail) {
         String d = detail == null ? "" : detail;
@@ -6312,11 +6372,15 @@ public class BenjagestUiApplication extends Application
                 @Override
                 protected com.benjagest.ui.service.PurchaseInvoiceApiClient.SaveOutcome call()
                         throws Exception {
-                    return purchasesApi.save(payload);
+                    return savePurchaseConfirmingDuplicates(payload);
                 }
             };
             task.setOnSucceeded(e -> {
                 var outcome = task.getValue();
+                if (outcome.possibleDuplicate()) {
+                    // DUP-GUARDAR: "No guardar" — la revisión sigue abierta.
+                    return;
+                }
                 if (outcome.duplicate()) {
                     showInfo(t("purchases.save.duplicate.title"),
                             t("purchases.save.duplicate.body"));

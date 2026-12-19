@@ -61,6 +61,18 @@ public class PurchaseInvoiceService {
 
     @Transactional
     public SaveResult save(SaveRequest req) {
+        // Llamadas internas (recurrentes...): sin aviso de posible duplicado.
+        return save(req, false);
+    }
+
+    /**
+     * DUP-GUARDAR (2026-12-19): con {@code checkPossibleDuplicate} (alta desde
+     * la pantalla) se avisa ANTES de guardar si ya hay un gasto que parece el
+     * mismo — misma regla que DUP-VALIDAR. Antes solo se avisaba al validar,
+     * con el gasto ya metido (caso real: factura de ropa metida a mano y
+     * después escaneada).
+     */
+    public SaveResult save(SaveRequest req, boolean checkPossibleDuplicate) {
         billingAgreementGuard.requireAgreementOrOwn(
                 com.benjagest.backend.billing.tpb.BillingAgreementGuard.Scope.PURCHASES);
         // LOCK (2026-07-07): no se registra un gasto fechado en un
@@ -76,6 +88,12 @@ public class PurchaseInvoiceService {
                     req.documentSha256(), req.invoiceIndexInPdf());
             if (existing.isPresent()) {
                 return new SaveResult(existing.get(), true, "Factura ya registrada");
+            }
+        }
+        if (checkPossibleDuplicate) {
+            var similar = findPossibleDuplicate(req);
+            if (similar.isPresent()) {
+                return new SaveResult(similar.get(), false, "Posible gasto duplicado", true);
             }
         }
 
@@ -543,8 +561,45 @@ public class PurchaseInvoiceService {
     private String blankToNull(String v) {
         return v == null || v.isBlank() ? null : v.trim();
     }
-    private String normalize(String nif) {
-        return nif == null || nif.isBlank() ? null : nif.trim().toUpperCase();
+    /**
+     * NIF limpio: mayúsculas y SIN espacios, guiones ni puntos. "23803500 H",
+     * "23803500-H" y "23803500H" son el mismo NIF (DUP-GUARDAR 2026-12-19).
+     */
+    static String normalize(String nif) {
+        if (nif == null) return null;
+        String n = nif.trim().toUpperCase().replaceAll("[\\s\\-.]", "");
+        return n.isEmpty() ? null : n;
+    }
+
+    /** SQL: NIF de una columna limpiado igual que {@link #normalize}. */
+    static String nifSql(String column) {
+        return "REPLACE(REPLACE(REPLACE(UPPER(" + column + "),' ',''),'-',''),'.','')";
+    }
+
+    /**
+     * DUP-GUARDAR — ¿hay ya un gasto (no anulado) que parece este? Misma
+     * regla que DUP-VALIDAR: mismo TOTAL + (mismo nº O misma fecha) + NIF
+     * igual o ausente en alguno de los dos.
+     */
+    java.util.Optional<PurchaseInvoice> findPossibleDuplicate(SaveRequest req) {
+        if (req.totalAmount() == null) return java.util.Optional.empty();
+        String nif = normalize(req.supplierNif());
+        String number = blankToNull(req.invoiceNumber());
+        List<String> ids = jdbcTemplate.queryForList(
+                "SELECT p.id FROM purchase_invoices p"
+                + " WHERE p.company_id = ? AND p.status <> 'VOID'"
+                + "   AND p.total_amount = ?"
+                + "   AND (p.supplier_nif IS NULL OR p.supplier_nif = '' OR ? IS NULL"
+                + "        OR " + nifSql("p.supplier_nif") + " = ?)"
+                + "   AND ((? IS NOT NULL AND p.invoice_number IS NOT NULL AND p.invoice_number <> ''"
+                + "         AND UPPER(p.invoice_number) = UPPER(?))"
+                + "        OR p.invoice_date = ?)"
+                + " ORDER BY p.created_at LIMIT 1",
+                String.class,
+                tenantContext.getCurrentCompanyId(), req.totalAmount(),
+                nif, nif, number, number, req.invoiceDate());
+        if (ids.isEmpty()) return java.util.Optional.empty();
+        return repository.findById(ids.get(0));
     }
 
     /**
@@ -564,7 +619,7 @@ public class PurchaseInvoiceService {
         try {
             Integer existing = jdbcTemplate.queryForObject("""
                     SELECT COUNT(*) FROM suppliers
-                     WHERE company_id = ? AND tax_identifier = ?
+                     WHERE company_id = ? AND REPLACE(REPLACE(REPLACE(UPPER(tax_identifier),' ',''),'-',''),'.','') = ?
                     """, Integer.class,
                     tenantContext.getCurrentCompanyId(), nif);
             if (existing != null && existing > 0) return;
@@ -627,8 +682,14 @@ public class PurchaseInvoiceService {
     public record SaveResult(
             PurchaseInvoice invoice,
             boolean duplicate,
-            String message
-    ) {}
+            String message,
+            // DUP-GUARDAR: no se ha guardado; {@code invoice} es el gasto parecido.
+            boolean possibleDuplicate
+    ) {
+        public SaveResult(PurchaseInvoice invoice, boolean duplicate, String message) {
+            this(invoice, duplicate, message, false);
+        }
+    }
 
     /** GAS-2 — Petición de pago de un gasto (fecha + cuenta de banco 572). */
     /**

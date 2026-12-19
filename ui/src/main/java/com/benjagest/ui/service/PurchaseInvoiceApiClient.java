@@ -57,7 +57,8 @@ public class PurchaseInvoiceApiClient {
         json.append(",\"postJournalDirectly\":").append(p.postJournalDirectly);
         json.append("}");
 
-        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUrl + "/purchases/invoices"))
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUrl + "/purchases/invoices"
+                        + (p.force ? "?force=true" : "")))
                 .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.toString()));
@@ -67,7 +68,10 @@ public class PurchaseInvoiceApiClient {
             return new SaveOutcome(parseOne(r.body()), false);
         }
         if (r.statusCode() == 409) {
-            return new SaveOutcome(parseOne(r.body()), true);
+            // DUP-GUARDAR: 409 con cabecera = gasto PARECIDO, no guardado.
+            boolean similar = r.headers().firstValue("X-Possible-Duplicate")
+                    .map("true"::equalsIgnoreCase).orElse(false);
+            return new SaveOutcome(parseOne(r.body()), !similar, similar);
         }
         throw new IOException("HTTP " + r.statusCode() + ": " + r.body());
     }
@@ -417,7 +421,17 @@ public class PurchaseInvoiceApiClient {
         public String expenseAccountCode;
         // GAS-7: TRUE en el alta manual -> asiento validado directo.
         public boolean postJournalDirectly;
+        // DUP-GUARDAR: guardar aunque el backend vea un gasto parecido.
+        public boolean force;
     }
 
-    public record SaveOutcome(PurchaseInvoiceEntry invoice, boolean duplicate) {}
+    /**
+     * {@code possibleDuplicate}: NO se guardó porque hay un gasto parecido
+     * ({@code invoice} es ese gasto) y el usuario no confirmó.
+     */
+    public record SaveOutcome(PurchaseInvoiceEntry invoice, boolean duplicate, boolean possibleDuplicate) {
+        public SaveOutcome(PurchaseInvoiceEntry invoice, boolean duplicate) {
+            this(invoice, duplicate, false);
+        }
+    }
 }
