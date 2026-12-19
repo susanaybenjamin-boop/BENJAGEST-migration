@@ -659,6 +659,13 @@ public final class I18n {
                 case "scan.wait.title" -> "Scanning";
                 case "scan.wait.body" -> "Scanning page {n}... Choose the scanner and its options in the scanner window. If you do not see it, look for it in the taskbar.";
                 case "scan.more.title" -> "Page scanned";
+                case "scan.preview.title" -> "Scanned pages";
+                case "scan.preview.hint" -> "Check the page is upright before reading it. If it came out sideways or upside down, rotate it.";
+                case "scan.preview.page" -> "Page {n} of {total}";
+                case "scan.preview.rotate_left" -> "Rotate left";
+                case "scan.preview.rotate_right" -> "Rotate right";
+                case "scan.preview.rotate_180" -> "Turn upside down";
+                case "scan.preview.rotate_fail" -> "Could not rotate the page:";
                 case "scan.more.body" -> "{n} page(s) scanned. Does the invoice have more pages?";
                 case "scan.more.another" -> "Scan another page";
                 case "scan.more.done" -> "Done, read invoice";
@@ -1999,6 +2006,13 @@ public final class I18n {
             case "scan.wait.title" -> "Escaneando";
             case "scan.wait.body" -> "Escaneando la página {n}... Elige el escáner y sus opciones en la ventana del escáner. Si no la ves, búscala en la barra de tareas.";
             case "scan.more.title" -> "Página escaneada";
+            case "scan.preview.title" -> "Páginas escaneadas";
+            case "scan.preview.hint" -> "Comprueba que la hoja se ve derecha antes de leerla. Si ha salido de lado o boca abajo, gírala.";
+            case "scan.preview.page" -> "Página {n} de {total}";
+            case "scan.preview.rotate_left" -> "Girar a la izquierda";
+            case "scan.preview.rotate_right" -> "Girar a la derecha";
+            case "scan.preview.rotate_180" -> "Dar la vuelta";
+            case "scan.preview.rotate_fail" -> "No se pudo girar la página:";
             case "scan.more.body" -> "Llevas {n} página(s) escaneada(s). ¿La factura tiene más páginas?";
             case "scan.more.another" -> "Escanear otra página";
             case "scan.more.done" -> "Terminar y leer factura";

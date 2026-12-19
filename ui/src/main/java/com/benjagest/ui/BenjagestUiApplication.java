@@ -5521,6 +5521,7 @@ public class BenjagestUiApplication extends Application
                     }
                     case CANCELLED -> {
                         if (pages.isEmpty()) return;
+                        // Canceló una página extra: vuelve a la vista previa.
                     }
                     case ERROR -> {
                         System.err.println("[scan] " + r.detail());
@@ -5528,15 +5529,9 @@ public class BenjagestUiApplication extends Application
                         if (pages.isEmpty()) return;
                     }
                 }
-                if (r.status() != com.benjagest.ui.support.ScannerService.Status.OK) break;
-                ButtonType another = new ButtonType(t("scan.more.another"), ButtonBar.ButtonData.YES);
-                ButtonType done = new ButtonType(t("scan.more.done"), ButtonBar.ButtonData.OK_DONE);
-                Alert more = new Alert(Alert.AlertType.CONFIRMATION,
-                        t("scan.more.body").replace("{n}", String.valueOf(pages.size())), another, done);
-                more.setTitle(t("scan.more.title"));
-                more.setHeaderText(t("scan.more.title"));
-                if (root != null && root.getScene() != null) more.initOwner(root.getScene().getWindow());
-                if (more.showAndWait().orElse(done) != another) break;
+                ScanPreviewChoice choice = showScanPreview(pages);
+                if (choice == ScanPreviewChoice.CANCEL) return;
+                if (choice == ScanPreviewChoice.DONE) break;
             }
             java.nio.file.Path pdf;
             try {
@@ -5553,6 +5548,94 @@ public class BenjagestUiApplication extends Application
             }
             try { java.nio.file.Files.deleteIfExists(work); } catch (java.io.IOException ignored) { }
         }
+    }
+
+    private enum ScanPreviewChoice { ANOTHER, DONE, CANCEL }
+
+    /**
+     * SCAN-2 — vista previa de las páginas escaneadas antes de leerlas, con
+     * botones para girarlas (la hoja puede entrar torcida o boca abajo).
+     * El giro se aplica a la imagen de verdad, así el PDF y el OCR la ven
+     * derecha. Se puede ir a páginas anteriores con las flechas.
+     */
+    private ScanPreviewChoice showScanPreview(java.util.List<java.nio.file.Path> pages) {
+        int[] idx = {pages.size() - 1};
+        Dialog<ButtonType> dlg = new Dialog<>();
+        dlg.setTitle(t("scan.preview.title"));
+        dlg.setHeaderText(null);
+        dlg.setResizable(true);
+        if (root != null && root.getScene() != null) dlg.initOwner(root.getScene().getWindow());
+
+        javafx.scene.image.ImageView view = new javafx.scene.image.ImageView();
+        view.setPreserveRatio(true);
+        view.setSmooth(true);
+        StackPane imgBox = new StackPane(view);
+        imgBox.setStyle("-fx-background-color: #f1f5f9; -fx-border-color: #cbd5e1;");
+        imgBox.setMinSize(200, 200);
+        view.fitWidthProperty().bind(imgBox.widthProperty().subtract(16));
+        view.fitHeightProperty().bind(imgBox.heightProperty().subtract(16));
+
+        Label pageLbl = new Label();
+        Label errLbl = new Label();
+        errLbl.setStyle("-fx-text-fill: #b91c1c;");
+        Button prev = new Button("<");
+        Button next = new Button(">");
+        Runnable reload = () -> {
+            java.nio.file.Path pg = pages.get(idx[0]);
+            try (java.io.InputStream in = java.nio.file.Files.newInputStream(pg)) {
+                view.setImage(new javafx.scene.image.Image(in));
+            } catch (java.io.IOException ex) {
+                view.setImage(null);
+            }
+            pageLbl.setText(t("scan.preview.page")
+                    .replace("{n}", String.valueOf(idx[0] + 1))
+                    .replace("{total}", String.valueOf(pages.size())));
+            prev.setDisable(idx[0] == 0);
+            next.setDisable(idx[0] >= pages.size() - 1);
+        };
+        prev.setOnAction(e -> { if (idx[0] > 0) { idx[0]--; reload.run(); } });
+        next.setOnAction(e -> { if (idx[0] < pages.size() - 1) { idx[0]++; reload.run(); } });
+
+        java.util.function.IntConsumer rotate = deg -> {
+            try {
+                com.benjagest.ui.support.ScannerService.rotateImage(pages.get(idx[0]), deg);
+                errLbl.setText("");
+            } catch (java.io.IOException ex) {
+                errLbl.setText(t("scan.preview.rotate_fail") + " " + ex.getMessage());
+            }
+            reload.run();
+        };
+        Button left = new Button(t("scan.preview.rotate_left"));
+        Button right = new Button(t("scan.preview.rotate_right"));
+        Button flip = new Button(t("scan.preview.rotate_180"));
+        left.setOnAction(e -> rotate.accept(270));
+        right.setOnAction(e -> rotate.accept(90));
+        flip.setOnAction(e -> rotate.accept(180));
+        for (Button b : new Button[]{left, right, flip}) b.getStyleClass().add("primary-button");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox controls = new HBox(8, left, right, flip, spacer, prev, pageLbl, next);
+        controls.setAlignment(Pos.CENTER_LEFT);
+        Label hint = new Label(t("scan.preview.hint"));
+        hint.getStyleClass().add("settings-hint");
+        hint.setWrapText(true);
+        VBox content = new VBox(10, hint, controls, errLbl, imgBox);
+        VBox.setVgrow(imgBox, Priority.ALWAYS);
+        content.setPadding(new Insets(12));
+        content.setPrefSize(760, 820);
+
+        ButtonType another = new ButtonType(t("scan.more.another"), ButtonBar.ButtonData.LEFT);
+        ButtonType done = new ButtonType(t("scan.more.done"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancel = new ButtonType(t("common.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        dlg.getDialogPane().getButtonTypes().addAll(another, done, cancel);
+        dlg.getDialogPane().setContent(content);
+        dlg.getDialogPane().setPrefSize(800, 900);
+        reload.run();
+        ButtonType res = dlg.showAndWait().orElse(cancel);
+        if (res == another) return ScanPreviewChoice.ANOTHER;
+        if (res == done) return ScanPreviewChoice.DONE;
+        return ScanPreviewChoice.CANCEL;
     }
 
     /** Traduce los errores típicos de WIA a algo que se entienda. */
