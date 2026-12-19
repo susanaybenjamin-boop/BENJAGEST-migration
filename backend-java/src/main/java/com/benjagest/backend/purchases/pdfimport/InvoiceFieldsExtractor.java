@@ -65,7 +65,8 @@ public class InvoiceFieldsExtractor {
      * en {@link #cleanNif} eliminando el espacio.
      */
     private static final Pattern NIF_PATTERN = Pattern.compile(
-            "\\b([XYZxyz]?\\d{7,8}\\s?[A-HJ-NP-TV-Za-hj-np-tv-z]|" +
+            // OCR-UPLOAD: también "23803500-H" (DNI con guion, ropa de trabajo).
+            "\\b([XYZxyz]?\\d{7,8}[\\s\\-]?[A-HJ-NP-TV-Za-hj-np-tv-z]|" +
             "[A-HJ-NP-SUVWa-hj-np-suvw]\\d{7}\\s?[0-9A-Ja-j]|" +
             // PDF-EXTRACT-2: DNI con dígitos AGRUPADOS por espacio o punto —
             // "24 259 998 N" (factura artesanal), "24.239.576-Z" (taller).
@@ -1592,6 +1593,33 @@ public class InvoiceFieldsExtractor {
             return null;
         }
         TotalsRow row = new TotalsRow();
+            // OCR-UPLOAD — fila [base, cuota IVA, cuota RE] con el TOTAL en la
+            // línea siguiente (programas de tienda: "Base Imponible % IVA %
+            // RE" / "140,00 21 29,40 0 0,00" / "169,40 Euros"). Solo vale si
+            // la línea siguiente trae UN importe que cuadra con la suma.
+            if (nums.size() >= 2 && nums.size() <= 3 && i + 1 < lines.length) {
+                BigDecimal base = nums.get(0), cuota = nums.get(1);
+                BigDecimal re = nums.size() == 3 ? nums.get(2) : BigDecimal.ZERO;
+                boolean plausible = base.signum() > 0 && cuota.signum() > 0 && re.signum() >= 0
+                        && cuota.compareTo(base.multiply(new BigDecimal("0.30"))) <= 0;
+                if (plausible) {
+                    for (int k = i + 1; k < lines.length && k <= i + 2; k++) {
+                        List<BigDecimal> next = new ArrayList<>();
+                        Matcher mn = ARITHMETIC_NUM.matcher(lines[k]);
+                        while (mn.find()) {
+                            BigDecimal v = parseAmount(mn.group(1));
+                            if (v != null) next.add(v);
+                        }
+                        if (next.isEmpty()) continue;
+                        if (next.size() == 1 && approx(base.add(cuota).add(re), next.get(0))) {
+                            TotalsRow row = new TotalsRow();
+                            row.base = base; row.vatAmount = cuota; row.total = next.get(0);
+                            return row;
+                        }
+                        break;
+                    }
+                }
+            }
         row.base = base; row.vatPercent = pct; row.vatAmount = cuota;
         row.total = base.add(cuota);
         return row;

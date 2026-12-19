@@ -5353,10 +5353,9 @@ public class BenjagestUiApplication extends Application
             }
             String json;
             try {
-                json = pdfImportApi.uploadAndExtract(f);
+                json = uploadPdfForExtraction(f);
             } catch (Exception ex) {
-                showError(t("purchases.import.fail.title"),
-                        t("purchases.import.fail.body"));
+                showError(t("purchases.import.fail.title"), pdfImportErrorMessage(f, ex));
                 continue;
             }
             java.util.List<String> invoices = splitJsonArrayObjects(json);
@@ -5395,6 +5394,81 @@ public class BenjagestUiApplication extends Application
                             .replace("{s}", String.valueOf(salesCount))
                             .replace("{e}", String.valueOf(expensesCount)));
         }
+    }
+
+    /**
+     * OCR-UPLOAD — sube el PDF al extractor en segundo plano. Antes se hacía
+     * en el hilo de la pantalla: con una factura escaneada (OCR de varios
+     * segundos) la ventana se quedaba congelada. Muestra una ventanita de
+     * "Leyendo..." y espera con un bucle de eventos anidado, así los
+     * llamantes siguen siendo secuenciales (un PDF tras otro) sin cambiar.
+     */
+    private String uploadPdfForExtraction(java.io.File file) throws Exception {
+        Object loopKey = new Object();
+        String[] result = new String[1];
+        Exception[] error = new Exception[1];
+        Stage wait = new Stage();
+        if (root != null && root.getScene() != null) {
+            wait.initOwner(root.getScene().getWindow());
+            wait.initModality(javafx.stage.Modality.WINDOW_MODAL);
+        }
+        wait.setTitle(t("purchases.import.reading.title"));
+        javafx.scene.control.ProgressIndicator spinner = new javafx.scene.control.ProgressIndicator();
+        spinner.setPrefSize(48, 48);
+        Label msg = new Label(t("purchases.import.reading.body").replace("{f}", file.getName()));
+        msg.setWrapText(true);
+        VBox box = new VBox(14, spinner, msg);
+        box.setAlignment(Pos.CENTER);
+        box.setPadding(new Insets(20));
+        Scene sc = new Scene(box, 420, 180);
+        sc.getStylesheets().add(getClass().getResource("/com/benjagest/ui/app.css").toExternalForm());
+        wait.setScene(sc);
+        wait.setResizable(false);
+        wait.setOnCloseRequest(javafx.event.Event::consume);
+        Thread worker = new Thread(() -> {
+            try {
+                result[0] = pdfImportApi.uploadAndExtract(file);
+            } catch (Exception ex) {
+                error[0] = ex;
+            }
+            Platform.runLater(() -> {
+                wait.close();
+                Platform.exitNestedEventLoop(loopKey, null);
+            });
+        }, "pdf-import");
+        worker.setDaemon(true);
+        wait.show();
+        worker.start();
+        Platform.enterNestedEventLoop(loopKey);
+        if (error[0] != null) throw error[0];
+        return result[0];
+    }
+
+    /**
+     * OCR-UPLOAD — traduce el fallo de la importación a su causa real. Antes
+     * un único aviso ("quizá esté escaneado o el backend caído") tapaba
+     * fichero demasiado grande, espera agotada, backend parado, sesión
+     * caducada y PDF sin texto, y no había forma de saber cuál era.
+     */
+    private String pdfImportErrorMessage(java.io.File file, Exception ex) {
+        System.err.println("[pdf-import] " + file.getName() + ": " + ex);
+        if (ex instanceof java.net.http.HttpTimeoutException) {
+            return t("purchases.import.fail.timeout");
+        }
+        if (ex instanceof java.net.ConnectException) {
+            return t("purchases.import.fail.offline");
+        }
+        String m = ex.getMessage() == null ? "" : ex.getMessage();
+        if (m.startsWith("HTTP 413")) {
+            long mb = Math.max(1, file.length() / (1024 * 1024));
+            return t("purchases.import.fail.too_large").replace("{mb}", String.valueOf(mb));
+        }
+        if (m.startsWith("HTTP 422")) return t("purchases.import.fail.no_text");
+        if (m.startsWith("HTTP 401") || m.startsWith("HTTP 403")) {
+            return t("purchases.import.fail.session");
+        }
+        String detail = m.length() > 300 ? m.substring(0, 300) + "..." : m;
+        return t("purchases.import.fail.body") + (detail.isBlank() ? "" : "\n\n" + detail);
     }
 
     /** Quita espacios y pasa a mayúsculas — útil para comparar NIFs. */
@@ -5440,16 +5514,14 @@ public class BenjagestUiApplication extends Application
         // que el siguiente PDF espere a que el asesor cierre este.
         String json;
         try {
-            json = pdfImportApi.uploadAndExtract(file);
+            json = uploadPdfForExtraction(file);
         } catch (Exception ex) {
-            showError(t("purchases.import.fail.title"),
-                    t("purchases.import.fail.body"));
+            showError(t("purchases.import.fail.title"), pdfImportErrorMessage(file, ex));
             return;
         }
         List<String> invoices = splitJsonArrayObjects(json);
         if (invoices.isEmpty()) {
-            showError(t("purchases.import.fail.title"),
-                    t("purchases.import.fail.body"));
+            showError(t("purchases.import.fail.title"), t("purchases.import.fail.no_text"));
             return;
         }
         int n = invoices.size();
@@ -5530,10 +5602,9 @@ public class BenjagestUiApplication extends Application
             }
             String json;
             try {
-                json = pdfImportApi.uploadAndExtract(f);
+                json = uploadPdfForExtraction(f);
             } catch (Exception ex) {
-                showError(t("purchases.import.fail.title"),
-                        t("purchases.import.fail.body"));
+                showError(t("purchases.import.fail.title"), pdfImportErrorMessage(f, ex));
                 continue;
             }
             // El extractor está enfocado en compras (NIF emisor =

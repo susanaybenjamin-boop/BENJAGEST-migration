@@ -216,6 +216,19 @@ public class PdfTextExtractor {
         return out;
     }
 
+    /**
+     * OCR-UPLOAD — fuerza el OCR aunque el PDF traiga texto. Lo usa el import
+     * cuando el texto incrustado por el ESCÁNER es tan malo que no salen
+     * fecha/total/NIF (factura de ropa de trabajo, 2026-12-18: el escáner
+     * escribió "Iau18/12!2026"; Tesseract lee "Fecha 18/12/2026").
+     * Devuelve null si el OCR no está disponible o no lee nada.
+     */
+    public LayoutDocument extractLayoutViaOcr(byte[] pdfBytes) {
+        String viaOcr = ocr(pdfBytes);
+        if (viaOcr == null || viaOcr.isBlank()) return null;
+        return syntheticLayoutFromText(viaOcr);
+    }
+
     /** NIF/CIF etiquetado y BIEN FORMADO — señal de text-layer sano. */
     private static final java.util.regex.Pattern CLEAN_LABELED_NIF =
             java.util.regex.Pattern.compile(
@@ -268,6 +281,7 @@ public class PdfTextExtractor {
      */
     private static LayoutDocument syntheticLayoutFromText(String text) {
         LayoutDocument doc = new LayoutDocument();
+        doc.markFromOcr();
         LayoutDocument.LayoutPage page = new LayoutDocument.LayoutPage(1, 595f, 842f);
         float y = 20f;
         for (String line : text.split("\\r?\\n")) {
