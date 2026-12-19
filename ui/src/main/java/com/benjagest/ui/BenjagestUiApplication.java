@@ -5404,18 +5404,30 @@ public class BenjagestUiApplication extends Application
      * llamantes siguen siendo secuenciales (un PDF tras otro) sin cambiar.
      */
     private String uploadPdfForExtraction(java.io.File file) throws Exception {
+        return runWithWaitWindow(t("purchases.import.reading.title"),
+                t("purchases.import.reading.body").replace("{f}", file.getName()),
+                () -> pdfImportApi.uploadAndExtract(file));
+    }
+
+    /**
+     * Ejecuta un trabajo largo en segundo plano mostrando una ventanita de
+     * espera, y devuelve su resultado sin congelar la pantalla (bucle de
+     * eventos anidado: el llamante sigue siendo secuencial).
+     */
+    private <T> T runWithWaitWindow(String title, String body,
+                                    java.util.concurrent.Callable<T> work) throws Exception {
         Object loopKey = new Object();
-        String[] result = new String[1];
+        java.util.List<T> result = new java.util.ArrayList<>(1);
         Exception[] error = new Exception[1];
         Stage wait = new Stage();
         if (root != null && root.getScene() != null) {
             wait.initOwner(root.getScene().getWindow());
             wait.initModality(javafx.stage.Modality.WINDOW_MODAL);
         }
-        wait.setTitle(t("purchases.import.reading.title"));
+        wait.setTitle(title);
         javafx.scene.control.ProgressIndicator spinner = new javafx.scene.control.ProgressIndicator();
         spinner.setPrefSize(48, 48);
-        Label msg = new Label(t("purchases.import.reading.body").replace("{f}", file.getName()));
+        Label msg = new Label(body);
         msg.setWrapText(true);
         VBox box = new VBox(14, spinner, msg);
         box.setAlignment(Pos.CENTER);
@@ -5427,7 +5439,7 @@ public class BenjagestUiApplication extends Application
         wait.setOnCloseRequest(javafx.event.Event::consume);
         Thread worker = new Thread(() -> {
             try {
-                result[0] = pdfImportApi.uploadAndExtract(file);
+                result.add(work.call());
             } catch (Exception ex) {
                 error[0] = ex;
             }
@@ -5435,13 +5447,13 @@ public class BenjagestUiApplication extends Application
                 wait.close();
                 Platform.exitNestedEventLoop(loopKey, null);
             });
-        }, "pdf-import");
+        }, "wait-window-work");
         worker.setDaemon(true);
         wait.show();
         worker.start();
         Platform.enterNestedEventLoop(loopKey);
         if (error[0] != null) throw error[0];
-        return result[0];
+        return result.isEmpty() ? null : result.get(0);
     }
 
     /**
@@ -5471,6 +5483,90 @@ public class BenjagestUiApplication extends Application
         return t("purchases.import.fail.body") + (detail.isBlank() ? "" : "\n\n" + detail);
     }
 
+    /**
+     * SCAN-1 — escanea una factura (una o varias páginas) con el escáner de
+     * Windows, la guarda como PDF en Documentos\\BENJAGEST\\Escaneos y sigue
+     * el mismo camino que un PDF importado (OCR + revisión + guardar gasto).
+     */
+    private void scanAndImportPurchase() {
+        java.nio.file.Path work;
+        try {
+            work = java.nio.file.Files.createTempDirectory("benjagest-scan-");
+        } catch (java.io.IOException ex) {
+            showError(t("scan.fail.title"), t("scan.fail.error") + "\n\n" + ex.getMessage());
+            return;
+        }
+        java.util.List<java.nio.file.Path> pages = new java.util.ArrayList<>();
+        String[] deviceId = {null};
+        try {
+            while (true) {
+                int n = pages.size() + 1;
+                com.benjagest.ui.support.ScannerService.ScanResult r;
+                try {
+                    r = runWithWaitWindow(t("scan.wait.title"),
+                            t("scan.wait.body").replace("{n}", String.valueOf(n)),
+                            () -> com.benjagest.ui.support.ScannerService.scanPage(work, deviceId[0]));
+                } catch (Exception ex) {
+                    r = new com.benjagest.ui.support.ScannerService.ScanResult(
+                            com.benjagest.ui.support.ScannerService.Status.ERROR, null, ex.getMessage());
+                }
+                switch (r.status()) {
+                    case OK -> {
+                        pages.add(r.image());
+                        if (r.deviceId() != null && !r.deviceId().isBlank()) deviceId[0] = r.deviceId();
+                    }
+                    case NO_SCANNER -> {
+                        showError(t("scan.fail.title"), t("scan.fail.no_scanner"));
+                        return;
+                    }
+                    case CANCELLED -> {
+                        if (pages.isEmpty()) return;
+                    }
+                    case ERROR -> {
+                        System.err.println("[scan] " + r.detail());
+                        showError(t("scan.fail.title"), scanErrorMessage(r.detail()));
+                        if (pages.isEmpty()) return;
+                    }
+                }
+                if (r.status() != com.benjagest.ui.support.ScannerService.Status.OK) break;
+                ButtonType another = new ButtonType(t("scan.more.another"), ButtonBar.ButtonData.YES);
+                ButtonType done = new ButtonType(t("scan.more.done"), ButtonBar.ButtonData.OK_DONE);
+                Alert more = new Alert(Alert.AlertType.CONFIRMATION,
+                        t("scan.more.body").replace("{n}", String.valueOf(pages.size())), another, done);
+                more.setTitle(t("scan.more.title"));
+                more.setHeaderText(t("scan.more.title"));
+                if (root != null && root.getScene() != null) more.initOwner(root.getScene().getWindow());
+                if (more.showAndWait().orElse(done) != another) break;
+            }
+            java.nio.file.Path pdf;
+            try {
+                pdf = com.benjagest.ui.support.ScannerService.imagesToPdf(pages,
+                        com.benjagest.ui.support.ScannerService.newScanPdfPath());
+            } catch (java.io.IOException ex) {
+                showError(t("scan.fail.title"), t("scan.fail.error") + "\n\n" + ex.getMessage());
+                return;
+            }
+            processSinglePurchasePdf(pdf.toFile(), null);
+        } finally {
+            for (java.nio.file.Path pg : pages) {
+                try { java.nio.file.Files.deleteIfExists(pg); } catch (java.io.IOException ignored) { }
+            }
+            try { java.nio.file.Files.deleteIfExists(work); } catch (java.io.IOException ignored) { }
+        }
+    }
+
+    /** Traduce los errores típicos de WIA a algo que se entienda. */
+    private String scanErrorMessage(String detail) {
+        String d = detail == null ? "" : detail;
+        String up = d.toUpperCase();
+        if (up.contains("80210005") || up.contains("80210015") || up.contains("8021000A")) {
+            return t("scan.fail.offline");
+        }
+        if (up.contains("80210006")) return t("scan.fail.busy");
+        if (up.contains("80210003")) return t("scan.fail.no_paper");
+        return t("scan.fail.error") + (d.isBlank() ? "" : "\n\n" + d);
+    }
+
     /** Quita espacios y pasa a mayúsculas — útil para comparar NIFs. */
     private String normalizeNifLite(String s) {
         if (s == null) return "";
@@ -5478,6 +5574,21 @@ public class BenjagestUiApplication extends Application
     }
 
     private void importPurchasePdfsMulti() {
+        // SCAN-1 — elegir de dónde sale la factura: un archivo o el escáner.
+        ButtonType fromFile = new ButtonType(t("purchases.import.source.file"), ButtonBar.ButtonData.YES);
+        ButtonType fromScanner = new ButtonType(t("purchases.import.source.scan"), ButtonBar.ButtonData.NO);
+        ButtonType cancel = new ButtonType(t("common.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert source = new Alert(Alert.AlertType.CONFIRMATION,
+                t("purchases.import.source.body"), fromFile, fromScanner, cancel);
+        source.setTitle(t("purchases.import.source.title"));
+        source.setHeaderText(t("purchases.import.source.title"));
+        if (root != null && root.getScene() != null) source.initOwner(root.getScene().getWindow());
+        java.util.Optional<ButtonType> picked = source.showAndWait();
+        if (picked.isEmpty() || picked.get() == cancel) return;
+        if (picked.get() == fromScanner) {
+            scanAndImportPurchase();
+            return;
+        }
         javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
         chooser.setTitle(t("purchases.action.import_multi"));
         chooser.getExtensionFilters().add(
