@@ -29,8 +29,21 @@ public record SalesInvoiceSummary(
         // detallado (getInvoiceById). En el listado normal puede ser null.
         String invoiceType,
         String originalInvoiceId,
-        Boolean pdfStored
+        Boolean pdfStored,
+        // LIST-TOTALES — base imponible e IVA, para los totales del listado.
+        BigDecimal subtotal,
+        BigDecimal vatTotal
 ) {
+    public SalesInvoiceSummary(String id, String invoiceNumber, String customerLegalName,
+                               String customerTaxId, String invoiceDate, String dueDate,
+                               String status, String paymentStatus, BigDecimal total,
+                               BigDecimal paidAmount, String invoiceType,
+                               String originalInvoiceId, Boolean pdfStored) {
+        this(id, invoiceNumber, customerLegalName, customerTaxId, invoiceDate, dueDate,
+                status, paymentStatus, total, paidAmount, invoiceType, originalInvoiceId,
+                pdfStored, null, null);
+    }
+
     /** Convenience cuando la API no devuelve los campos extra (listado). */
     public SalesInvoiceSummary(String id, String invoiceNumber, String customerLegalName,
                                 String invoiceDate, String dueDate, String status,

@@ -3761,6 +3761,8 @@ public class BenjagestUiApplication extends Application
     // Caché para filtrar localmente sin re-pegar al backend en cada
     // cambio de combo (el endpoint solo soporta year+supplierNif).
     private java.util.List<com.benjagest.ui.model.PurchaseInvoiceEntry> purchaseInvoicesCache = java.util.List.of();
+    // LIST-TOTALES — suma de los gastos que se ven en el listado.
+    private com.benjagest.ui.support.ListTotalsBar purchaseTotals;
 
     private void showPurchasesWithImport() {
         setCenterAnimated(purchasesWithImportView());
@@ -4144,6 +4146,8 @@ public class BenjagestUiApplication extends Application
                 new Label(t("purchases.filter.supplier")), purchaseSupplierFilter,
                 reloadBtn, filtersSpacer, importMultiBtn);
         filters.setAlignment(Pos.CENTER_LEFT);
+        purchaseTotals = new com.benjagest.ui.support.ListTotalsBar(
+                "list.totals.expenses", "list.totals.pending_payment", "list.totals.purchases_note");
 
         purchaseInvoicesTable = new TableView<>();
         purchaseInvoicesTable.getStyleClass().add("data-table");
@@ -4380,7 +4384,7 @@ public class BenjagestUiApplication extends Application
         gateBanner.setVisible(false);
         gateBanner.setManaged(false);
         applyBillingGate(false, gateBanner);
-        body.getChildren().addAll(filters, actions, gateBanner, candidatesBanner, purchaseInvoicesTable);
+        body.getChildren().addAll(filters, actions, gateBanner, candidatesBanner, purchaseTotals.node(), purchaseInvoicesTable);
         VBox.setVgrow(purchaseInvoicesTable, Priority.ALWAYS);
         body.setPadding(new Insets(20));
 
@@ -4448,6 +4452,25 @@ public class BenjagestUiApplication extends Application
             filtered.add(inv);
         }
         purchaseInvoicesTable.getItems().setAll(filtered);
+        refreshPurchaseTotals(filtered);
+    }
+
+    /** LIST-TOTALES — suma de los gastos filtrados (los anulados no cuentan). */
+    private void refreshPurchaseTotals(java.util.List<com.benjagest.ui.model.PurchaseInvoiceEntry> rows) {
+        if (purchaseTotals == null) return;
+        int n = 0;
+        java.math.BigDecimal base = java.math.BigDecimal.ZERO, vat = java.math.BigDecimal.ZERO,
+                total = java.math.BigDecimal.ZERO, pending = java.math.BigDecimal.ZERO;
+        for (var inv : rows) {
+            if ("VOID".equals(inv.status())) continue;
+            n++;
+            base = base.add(com.benjagest.ui.support.ListTotalsBar.nz(inv.baseAmount()));
+            vat = vat.add(com.benjagest.ui.support.ListTotalsBar.nz(inv.vatAmount()));
+            java.math.BigDecimal tot = com.benjagest.ui.support.ListTotalsBar.nz(inv.totalAmount());
+            total = total.add(tot);
+            if (!inv.paid()) pending = pending.add(tot);
+        }
+        purchaseTotals.update(n, base, vat, total, pending);
     }
 
     private Integer parseYearFilter(String text) {

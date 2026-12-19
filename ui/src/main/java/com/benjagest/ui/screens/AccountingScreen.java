@@ -2837,6 +2837,13 @@ public class AccountingScreen {
         opening.getStyleClass().add("settings-hint");
         Label closing = new Label("");
         closing.setStyle("-fx-font-weight: bold;");
+        // MAYOR-TOTALES — suma del Debe y del Haber del periodo. En una cuenta de
+        // cliente: Debe = lo facturado, Haber = lo cobrado (el saldo final, lo
+        // que aún debe, puede ser 0 aunque se le haya facturado mucho).
+        Label debitTotal = new Label("");
+        debitTotal.setStyle("-fx-font-weight: bold;");
+        Label creditTotal = new Label("");
+        creditTotal.setStyle("-fx-font-weight: bold;");
 
         TableView<AccountingModels.LedgerLineView> table = new TableView<>();
         table.getColumns().addAll(List.of(
@@ -2868,6 +2875,13 @@ public class AccountingScreen {
                 table.setItems(FXCollections.observableArrayList(lv.movements()));
                 opening.setText(tt.apply("accounting.ledger.opening") + " " + eur(lv.openingBalance()));
                 closing.setText(tt.apply("accounting.ledger.closing") + " " + eur(lv.closingBalance()));
+                java.math.BigDecimal sumD = java.math.BigDecimal.ZERO, sumH = java.math.BigDecimal.ZERO;
+                for (var mv : lv.movements()) {
+                    if (mv.debit() != null) sumD = sumD.add(mv.debit());
+                    if (mv.credit() != null) sumH = sumH.add(mv.credit());
+                }
+                debitTotal.setText(tt.apply("accounting.ledger.debit_total") + " " + eur(sumD));
+                creditTotal.setText(tt.apply("accounting.ledger.credit_total") + " " + eur(sumH));
             }, err -> { if (showErrors) showError(tt.apply("accounting.report.fail"), err); });
         };
         // PLAN-REFRESH: recarga las cuentas y, DESPUÉS (no en paralelo: el mayor
@@ -2955,7 +2969,7 @@ public class AccountingScreen {
         filters.setAlignment(Pos.CENTER_LEFT);
         // Saldos de apertura/final ARRIBA de la tabla: siempre visibles sin
         // hacer scroll hasta el fondo (la tabla de movimientos puede ser larga).
-        HBox totals = new HBox(16, opening, closing);
+        HBox totals = new HBox(16, opening, debitTotal, creditTotal, closing);
         totals.setAlignment(Pos.CENTER_LEFT);
         VBox box = new VBox(10, filters, totals, table);
         box.setPadding(new Insets(8));
