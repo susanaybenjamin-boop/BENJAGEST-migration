@@ -105,6 +105,39 @@ public final class ScannerService {
     }
 
     /**
+     * SCAN-2 — gira la imagen escaneada {@code degrees} (90, 180 o 270, en el
+     * sentido de las agujas del reloj) y la reescribe en el mismo archivo.
+     */
+    public static void rotateImage(Path imgPath, int degrees) throws IOException {
+        int d = ((degrees % 360) + 360) % 360;
+        if (d == 0) return;
+        BufferedImage src = javax.imageio.ImageIO.read(imgPath.toFile());
+        if (src == null) throw new IOException("Imagen ilegible: " + imgPath.getFileName());
+        int w = src.getWidth(), h = src.getHeight();
+        boolean swap = d == 90 || d == 270;
+        int type = src.getType() == BufferedImage.TYPE_BYTE_GRAY
+                ? BufferedImage.TYPE_BYTE_GRAY : BufferedImage.TYPE_INT_RGB;
+        BufferedImage dst = new BufferedImage(swap ? h : w, swap ? w : h, type);
+        java.awt.Graphics2D g = dst.createGraphics();
+        try {
+            java.awt.geom.AffineTransform at = new java.awt.geom.AffineTransform();
+            switch (d) {
+                case 90 -> { at.translate(h, 0); at.rotate(Math.PI / 2); }
+                case 180 -> { at.translate(w, h); at.rotate(Math.PI); }
+                default -> { at.translate(0, w); at.rotate(-Math.PI / 2); }
+            }
+            g.drawImage(src, at, null);
+        } finally {
+            g.dispose();
+        }
+        String name = imgPath.getFileName().toString().toLowerCase();
+        String fmt = name.endsWith(".png") ? "png" : name.endsWith(".bmp") ? "bmp" : "jpg";
+        if (!javax.imageio.ImageIO.write(dst, fmt, imgPath.toFile())) {
+            throw new IOException("No se pudo guardar la imagen girada (" + fmt + ")");
+        }
+    }
+
+    /**
      * Junta las páginas escaneadas en un PDF, una imagen por página A4
      * ajustada sin deformar. Guarda las páginas como JPEG para que el PDF
      * no pese varios MB por hoja.
