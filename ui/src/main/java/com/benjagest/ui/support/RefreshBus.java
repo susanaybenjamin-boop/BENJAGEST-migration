@@ -66,6 +66,21 @@ public final class RefreshBus {
     public static final String TOPIC_LEAVE_REQUESTS = "leave_requests";
     public static final String TOPIC_PAYSLIPS = "payslips";
 
+    /**
+     * Topics tras los que el plan de cuentas puede haber CAMBIADO aunque nadie
+     * emita {@link #TOPIC_ACCOUNTS_CATALOG}: el backend crea subcuentas de
+     * tercero (40x proveedor, 43x cliente) al guardar un gasto, importar
+     * ventas, conciliar el banco, compensar o contabilizar a mano
+     * (TerceroAccountResolverService). Toda vista que muestre la lista de
+     * cuentas se suscribe a TODOS estos, en vez de confiar en que cada uno de
+     * esos caminos se acuerde de emitir el catálogo (bug 2026-12-18: el
+     * proveedor nuevo de un gasto no salía en el Mayor hasta reiniciar).
+     */
+    public static final String[] ACCOUNT_CATALOG_SOURCES = {
+            TOPIC_ACCOUNTS_CATALOG, TOPIC_PURCHASES, TOPIC_SALES, TOPIC_JOURNAL,
+            TOPIC_SUPPLIERS, TOPIC_CUSTOMERS, TOPIC_BANK_ACCOUNTS
+    };
+
     // ---- Implementación ---------------------------------------------------
 
     private RefreshBus() {}
