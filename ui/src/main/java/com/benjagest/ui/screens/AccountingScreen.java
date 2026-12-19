@@ -2697,7 +2697,7 @@ public class AccountingScreen {
         final List<String> accountLabels = new ArrayList<>();
         // Suprime el filtro cuando cambiamos el texto por código (elegir/limpiar).
         final boolean[] suppress = {false};
-        Runnable loadAccounts = () -> async(() -> api.listAccounts(null), accts -> {
+        java.util.function.Consumer<List<AccountSummary>> fillAccounts = accts -> {
             accountsByLabel.clear();
             accountLabels.clear();
             for (AccountSummary a : accts) {
@@ -2705,7 +2705,7 @@ public class AccountingScreen {
                 accountsByLabel.put(label, a);
                 accountLabels.add(label);
             }
-        }, err -> logSilent("ledger-accounts", err));
+        };
 
         Runnable showSuggest = () -> {
             if (suggestions.getItems().isEmpty()) { accountPopup.hide(); return; }
@@ -2773,6 +2773,13 @@ public class AccountingScreen {
                 closing.setText(tt.apply("accounting.ledger.closing") + " " + eur(lv.closingBalance()));
             }, err -> { if (showErrors) showError(tt.apply("accounting.report.fail"), err); });
         };
+        // PLAN-REFRESH: recarga las cuentas y, DESPUÉS (no en paralelo: el mayor
+        // resuelve la cuenta elegida contra la lista recién cargada), los
+        // movimientos y saldos de la cuenta que se esté viendo.
+        Runnable loadAccounts = () -> async(() -> api.listAccounts(null), accts -> {
+            fillAccounts.accept(accts);
+            runLedger.accept(false);
+        }, err -> logSilent("ledger-accounts", err));
         // Elegir la cuenta resaltada (o la primera) → rellena el campo y lanza la
         // consulta. Sirve para Enter y para el clic en el desplegable.
         Runnable pickAndRun = () -> {
@@ -2862,15 +2869,22 @@ public class AccountingScreen {
         // 40xx) no aparecían en el combo del Mayor hasta reiniciar. Recarga las
         // cuentas cada vez que la pestaña se muestra y, mientras está visible, se
         // suscribe a TOPIC_ACCOUNTS_CATALOG (que emite la importación al crear cuentas).
+        //
+        // PLAN-REFRESH (2026-12-19): solo escuchaba TOPIC_ACCOUNTS_CATALOG, que
+        // únicamente emite la importación. Guardar un gasto de un proveedor NUEVO
+        // crea su 40x en el backend pero emite PURCHASES/JOURNAL, así que el Mayor
+        // no la veía hasta reiniciar (el TabPane mantiene la pestaña en la escena
+        // y este listener no vuelve a dispararse). Ahora escucha todos los topics
+        // tras los que puede haber cuentas nuevas (RefreshBus.ACCOUNT_CATALOG_SOURCES).
         box.sceneProperty().addListener((obs, oldScene, newScene) -> {
-            if (newScene != null) {
-                loadAccounts.run();
-                com.benjagest.ui.support.RefreshBus.subscribe(
-                        com.benjagest.ui.support.RefreshBus.TOPIC_ACCOUNTS_CATALOG, loadAccounts);
-            } else {
-                com.benjagest.ui.support.RefreshBus.unsubscribe(
-                        com.benjagest.ui.support.RefreshBus.TOPIC_ACCOUNTS_CATALOG, loadAccounts);
+            for (String topic : com.benjagest.ui.support.RefreshBus.ACCOUNT_CATALOG_SOURCES) {
+                if (newScene != null) {
+                    com.benjagest.ui.support.RefreshBus.subscribe(topic, loadAccounts);
+                } else {
+                    com.benjagest.ui.support.RefreshBus.unsubscribe(topic, loadAccounts);
+                }
             }
+            if (newScene != null) loadAccounts.run();
         });
         return box;
     }
