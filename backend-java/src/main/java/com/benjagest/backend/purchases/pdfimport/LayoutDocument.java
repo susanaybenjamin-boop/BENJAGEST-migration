@@ -28,6 +28,11 @@ public final class LayoutDocument {
 
     public void addPage(LayoutPage page) { pages.add(page); }
 
+    /** OCR-UPLOAD — true si el texto viene del OCR (Tesseract) y no del PDF. */
+    private boolean fromOcr;
+    public boolean fromOcr() { return fromOcr; }
+    void markFromOcr() { this.fromOcr = true; }
+
     /**
      * Devuelve TODAS las líneas de TODAS las páginas en orden.
      */

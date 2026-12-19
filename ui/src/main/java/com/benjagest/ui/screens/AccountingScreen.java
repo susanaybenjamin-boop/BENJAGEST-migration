@@ -1540,7 +1540,58 @@ public class AccountingScreen {
         Button exportPdf = new Button(tt.apply("accounting.fin.export_pdf"));
         exportPdf.setOnAction(e -> downloadFinancialsPdf());
 
+        // FIN-PERIOD — atajos de año / trimestre / mes. Elegirlos rellena
+        // Desde/Hasta y recalcula solo; tocar las fechas a mano pasa el
+        // periodo a "Personalizado". Todo se aplica sin pulsar Refrescar.
+        ComboBox<Integer> yearCombo = new ComboBox<>();
+        for (int yy = y; yy >= y - 6; yy--) yearCombo.getItems().add(yy);
+        yearCombo.setValue(y);
+        yearCombo.setPrefWidth(95);
+        ComboBox<String> periodCombo = new ComboBox<>();
+        periodCombo.getItems().addAll(FIN_PERIOD_YEAR, "Q1", "Q2", "Q3", "Q4");
+        for (int m = 1; m <= 12; m++) periodCombo.getItems().add(String.format("M%02d", m));
+        periodCombo.getItems().add(FIN_PERIOD_CUSTOM);
+        periodCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String code) { return finPeriodLabel(code); }
+            @Override public String fromString(String s) { return s; }
+        });
+        periodCombo.setValue(FIN_PERIOD_YEAR);
+        periodCombo.setPrefWidth(170);
+
+        boolean[] syncing = {false};
+        Runnable applyPeriod = () -> {
+            if (syncing[0]) return;
+            Integer year = yearCombo.getValue();
+            String code = periodCombo.getValue();
+            if (year == null || code == null || FIN_PERIOD_CUSTOM.equals(code)) return;
+            LocalDate[] range = finPeriodRange(year, code);
+            syncing[0] = true;
+            try {
+                finFrom.setValue(range[0]);
+                finTo.setValue(range[1]);
+            } finally {
+                syncing[0] = false;
+            }
+            loadFinancials();
+        };
+        yearCombo.setOnAction(e -> applyPeriod.run());
+        periodCombo.setOnAction(e -> applyPeriod.run());
+        javafx.beans.value.ChangeListener<LocalDate> manualDate = (o, ov, nv) -> {
+            if (syncing[0] || nv == null) return;
+            syncing[0] = true;
+            try {
+                periodCombo.setValue(FIN_PERIOD_CUSTOM);
+            } finally {
+                syncing[0] = false;
+            }
+            loadFinancials();
+        };
+        finFrom.valueProperty().addListener(manualDate);
+        finTo.valueProperty().addListener(manualDate);
+
         HBox controls = new HBox(8,
+                new Label(tt.apply("accounting.fin.year")), yearCombo,
+                new Label(tt.apply("accounting.fin.period")), periodCombo,
                 new Label(tt.apply("accounting.fin.from")), finFrom,
                 new Label(tt.apply("accounting.fin.to")), finTo, refresh, exportPdf);
         controls.setAlignment(Pos.CENTER_LEFT);
@@ -1607,6 +1658,52 @@ public class AccountingScreen {
         VBox.setVgrow(sp, Priority.ALWAYS);
         loadFinancials();
         return box;
+    }
+
+    private static final String FIN_PERIOD_YEAR = "YEAR";
+    private static final String FIN_PERIOD_CUSTOM = "CUSTOM";
+
+    /** Texto visible de un código de periodo (YEAR, Q1..Q4, M01..M12, CUSTOM). */
+    private String finPeriodLabel(String code) {
+        if (code == null) return "";
+        if (code.startsWith("M") && code.length() == 3) {
+            String name = java.time.Month.of(Integer.parseInt(code.substring(1)))
+                    .getDisplayName(java.time.format.TextStyle.FULL_STANDALONE,
+                            com.benjagest.ui.i18n.I18n.current() == com.benjagest.ui.model.Language.EN
+                                    ? java.util.Locale.ENGLISH : java.util.Locale.forLanguageTag("es-ES"));
+            return name.substring(0, 1).toUpperCase() + name.substring(1);
+        }
+        return switch (code) {
+            case FIN_PERIOD_YEAR -> tt.apply("accounting.fin.period.year");
+            case "Q1" -> tt.apply("accounting.fin.period.q1");
+            case "Q2" -> tt.apply("accounting.fin.period.q2");
+            case "Q3" -> tt.apply("accounting.fin.period.q3");
+            case "Q4" -> tt.apply("accounting.fin.period.q4");
+            default -> tt.apply("accounting.fin.period.custom");
+        };
+    }
+
+    /**
+     * Desde/Hasta de un periodo. Si el periodo incluye hoy, el Hasta se corta
+     * en hoy (igual que antes el cuadro abría con 1-ene..hoy).
+     */
+    static LocalDate[] finPeriodRange(int year, String code) {
+        LocalDate start;
+        LocalDate end;
+        if (code.startsWith("Q")) {
+            int q = Integer.parseInt(code.substring(1));
+            start = LocalDate.of(year, (q - 1) * 3 + 1, 1);
+            end = start.plusMonths(3).minusDays(1);
+        } else if (code.startsWith("M")) {
+            start = LocalDate.of(year, Integer.parseInt(code.substring(1)), 1);
+            end = start.plusMonths(1).minusDays(1);
+        } else {
+            start = LocalDate.of(year, 1, 1);
+            end = LocalDate.of(year, 12, 31);
+        }
+        LocalDate today = LocalDate.now();
+        if (!start.isAfter(today) && end.isAfter(today)) end = today;
+        return new LocalDate[]{start, end};
     }
 
     /** Refresca el cuadro de mando si su pestaña ya está construida (auto-refresh). */

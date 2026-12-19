@@ -31,6 +31,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiresRole({"OWNER", "ADMIN", "ACCOUNTANT", "EMPLOYEE"})
 public class PdfImportController {
 
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(PdfImportController.class);
+
     private final PdfTextExtractor textExtractor;
     private final InvoiceFieldsExtractor fieldsExtractor;
     private final SupplierTemplateService templateService;
@@ -53,6 +56,18 @@ public class PdfImportController {
      * PDF-EXTRACT-1 — identidad (NIF + razón social) de la empresa activa,
      * para que el extractor no la confunda con el emisor de la factura.
      */
+    /** Cuántos de los 6 datos clave de una factura se han extraído. */
+    static int keyFieldScore(InvoiceFieldsExtractor.ExtractionResult r) {
+        int n = 0;
+        if (r.emitterNif() != null && !r.emitterNif().isBlank()) n++;
+        if (r.invoiceNumber() != null && !r.invoiceNumber().isBlank()) n++;
+        if (r.invoiceDate() != null) n++;
+        if (r.baseAmount() != null) n++;
+        if (r.vatAmount() != null) n++;
+        if (r.totalAmount() != null) n++;
+        return n;
+    }
+
     private InvoiceFieldsExtractor.OwnParty ownParty() {
         try {
             var rows = jdbcTemplate.queryForList("""
@@ -105,7 +120,26 @@ public class PdfImportController {
             // Multi-factura: Amazon puede empaquetar varias facturas en
             // un único PDF (cada una con su "Página 1 de N"). El
             // extractor devuelve una lista; la UI procesa una por una.
-            var rawResults = fieldsExtractor.extractAll(layout, bytes, ownParty());
+            InvoiceFieldsExtractor.OwnParty own = ownParty();
+            var rawResults = fieldsExtractor.extractAll(layout, bytes, own);
+            // OCR-UPLOAD — segunda opinión: si el PDF traía texto pero de él no
+            // salen los datos clave (texto incrustado por un escáner, de mala
+            // calidad), se pasa también por OCR y se queda el que más saque.
+            // Solo con una factura por PDF: los multi-factura (Amazon) son
+            // digitales y su texto nativo es siempre el bueno.
+            if (!layout.fromOcr() && rawResults.size() == 1
+                    && keyFieldScore(rawResults.get(0)) < 4) {
+                LayoutDocument ocrLayout = textExtractor.extractLayoutViaOcr(bytes);
+                if (ocrLayout != null && !ocrLayout.allLines().isEmpty()) {
+                    var ocrResults = fieldsExtractor.extractAll(ocrLayout, bytes, own);
+                    if (ocrResults.size() == 1
+                            && keyFieldScore(ocrResults.get(0)) > keyFieldScore(rawResults.get(0))) {
+                        log.info("PDF-EXTRACT: texto del PDF pobre ({} datos clave), OCR mejor ({}) — se usa el OCR",
+                                keyFieldScore(rawResults.get(0)), keyFieldScore(ocrResults.get(0)));
+                        rawResults = ocrResults;
+                    }
+                }
+            }
             List<InvoiceFieldsExtractor.ExtractionResult> out = new ArrayList<>();
             for (var r : rawResults) {
                 var template = templateService.findByNif(r.emitterNif());

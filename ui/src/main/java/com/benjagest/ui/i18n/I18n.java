@@ -645,7 +645,14 @@ public final class I18n {
                 case "purchases.delete.fail.body" -> "Try again or check the connection.";
                 case "purchases.import.select_pdf" -> "Select PDF invoice";
                 case "purchases.import.fail.title" -> "Could not extract from PDF";
-                case "purchases.import.fail.body" -> "Maybe the PDF is scanned (no embedded text) or encrypted. Make sure the backend is running.";
+                case "purchases.import.fail.body" -> "The PDF could not be read.";
+                case "purchases.import.fail.timeout" -> "Reading the PDF took too long (more than 3 minutes). If it has many pages, split it and import the pages separately.";
+                case "purchases.import.fail.offline" -> "Cannot reach the BENJAGEST server. Close and reopen the program and try again.";
+                case "purchases.import.fail.too_large" -> "The PDF is too large ({mb} MB). Scan it at a lower resolution or in black and white and try again.";
+                case "purchases.import.fail.no_text" -> "No readable text was found in the PDF, not even with OCR. Check that the scan is sharp and upright, or enter the expense by hand.";
+                case "purchases.import.fail.session" -> "Your session has expired. Sign in again and repeat the import.";
+                case "purchases.import.reading.title" -> "Reading invoice";
+                case "purchases.import.reading.body" -> "Reading {f}... If it is scanned, the text recognition (OCR) may take up to a minute.";
                 case "purchases.import.result_prefix" -> "Detected fields — ";
                 case "purchases.import.field.supplier" -> "Supplier:";
                 case "purchases.import.field.confidence" -> "Confidence:";
@@ -1962,7 +1969,14 @@ public final class I18n {
             case "purchases.delete.fail.body" -> "Intentalo de nuevo o revisa la conexion.";
             case "purchases.import.select_pdf" -> "Seleccionar factura PDF";
             case "purchases.import.fail.title" -> "No se pudo extraer del PDF";
-            case "purchases.import.fail.body" -> "Quiza el PDF este escaneado (sin texto embebido) o cifrado. Comprueba que el backend este en marcha.";
+            case "purchases.import.fail.body" -> "No se pudo leer el PDF.";
+            case "purchases.import.fail.timeout" -> "Leer el PDF ha tardado demasiado (más de 3 minutos). Si tiene muchas páginas, sepáralo e impórtalas por partes.";
+            case "purchases.import.fail.offline" -> "No se puede conectar con el servidor de BENJAGEST. Cierra y vuelve a abrir el programa y repite.";
+            case "purchases.import.fail.too_large" -> "El PDF es demasiado grande ({mb} MB). Escanéalo a menos resolución o en blanco y negro y repite.";
+            case "purchases.import.fail.no_text" -> "No se ha encontrado texto legible en el PDF, ni siquiera con OCR. Comprueba que el escaneo esté nítido y derecho, o mete el gasto a mano.";
+            case "purchases.import.fail.session" -> "La sesión ha caducado. Vuelve a entrar y repite la importación.";
+            case "purchases.import.reading.title" -> "Leyendo factura";
+            case "purchases.import.reading.body" -> "Leyendo {f}... Si está escaneada, el reconocimiento de texto (OCR) puede tardar hasta un minuto.";
             case "purchases.import.result_prefix" -> "Campos detectados — ";
             case "purchases.import.field.supplier" -> "Proveedor:";
             case "purchases.import.field.confidence" -> "Confianza:";
@@ -7545,6 +7559,14 @@ public final class I18n {
             case "accounting.fin.model303" -> "Form 303 (est.)";
             // M130-2 — estimacion del pago fraccionado de IRPF, junto a la del 303.
             case "accounting.fin.model130" -> "Form 130 (est.)";
+            case "accounting.fin.year" -> "Year";
+            case "accounting.fin.period" -> "Period";
+            case "accounting.fin.period.year" -> "Full year";
+            case "accounting.fin.period.q1" -> "Q1 (Jan-Mar)";
+            case "accounting.fin.period.q2" -> "Q2 (Apr-Jun)";
+            case "accounting.fin.period.q3" -> "Q3 (Jul-Sep)";
+            case "accounting.fin.period.q4" -> "Q4 (Oct-Dec)";
+            case "accounting.fin.period.custom" -> "Custom";
             case "accounting.fin.model130.quarter" -> "estimated, Q{q}";
             case "accounting.fin.estimated" -> "estimated";
             case "accounting.fin.pending_collections" -> "Pending collections";
@@ -9042,6 +9064,14 @@ public final class I18n {
             case "accounting.fin.model303" -> "Modelo 303 (est.)";
             // M130-2 — estimacion del pago fraccionado de IRPF, junto a la del 303.
             case "accounting.fin.model130" -> "Modelo 130 (est.)";
+            case "accounting.fin.year" -> "Año";
+            case "accounting.fin.period" -> "Periodo";
+            case "accounting.fin.period.year" -> "Año completo";
+            case "accounting.fin.period.q1" -> "1T (ene-mar)";
+            case "accounting.fin.period.q2" -> "2T (abr-jun)";
+            case "accounting.fin.period.q3" -> "3T (jul-sep)";
+            case "accounting.fin.period.q4" -> "4T (oct-dic)";
+            case "accounting.fin.period.custom" -> "Personalizado";
             case "accounting.fin.model130.quarter" -> "estimado, T{q}";
             case "accounting.fin.estimated" -> "estimado";
             case "accounting.fin.pending_collections" -> "Pendiente de cobro";

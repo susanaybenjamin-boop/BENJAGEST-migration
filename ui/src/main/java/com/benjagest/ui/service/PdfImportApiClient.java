@@ -44,8 +44,11 @@ public class PdfImportApiClient {
         String boundary = "----benjagest-" + UUID.randomUUID();
         byte[] body = buildMultipartBody(pdfFile, boundary);
 
+        // OCR-UPLOAD — una factura escaneada pasa por OCR (300 ppp, hasta 4
+        // giros por pagina): 30 s se quedaban cortos. La UI muestra una
+        // ventana de espera mientras tanto.
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + "/purchases/pdf-import"))
-                .timeout(Duration.ofSeconds(30))
+                .timeout(Duration.ofSeconds(180))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));
         AuthSession.get().authorize(builder);

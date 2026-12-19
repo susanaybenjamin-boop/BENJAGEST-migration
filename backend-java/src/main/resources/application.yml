@@ -17,6 +17,13 @@ spring:
     import: optional:classpath:google-secrets.yml
   application:
     name: benjagest-backend
+  # OCR-UPLOAD 2026-12-19 — sin esto Spring limita las subidas a 1 MB y una
+  # factura escaneada (4 MB tipico) se rechazaba con MaxUploadSizeExceeded
+  # ANTES de llegar al OCR. Afecta a todas las importaciones de ficheros.
+  servlet:
+    multipart:
+      max-file-size: 40MB
+      max-request-size: 80MB
   datasource:
     # VF-CHAIN-FIX 2026-06-08: connectionTimeZone=UTC fuerza al driver
     # mariadb-java-client a interpretar TIMESTAMP siempre en UTC,
