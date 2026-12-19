@@ -652,6 +652,10 @@ public class InvoiceFieldsExtractor {
                 }
             }
         }
+        // SCAN-2: "Número | 26383 |" (escaneo con bordes de tabla).
+        if (invoiceNumber == null || invoiceNumber.isBlank()) {
+            invoiceNumber = findFirstGroup(BARE_NUMERO_LABEL, textForNumber, 1);
+        }
 
         // 5. Fecha — cascada:
         //    a) Cerca de "Fecha de la factura" / "Invoice date" → prioritaria.
@@ -943,6 +947,12 @@ public class InvoiceFieldsExtractor {
                 // es el nº de factura (se cogía en todas las de Amazon).
                 "referencia|colegiado|operaci[\\u00f3o]n|o\\.?\\s*r\\.?)\\b");
         Pattern albaranBefore = Pattern.compile("(?iu)albar[\\u00e1a]n\\s*$");
+        // SCAN-2: "C/HERRERIA Nº59" — el "Nº" de una dirección (calle,
+        // avenida, plaza...) no es el de la factura. Cogía el 59 (corto, se
+        // descarta) y luego el código postal de la línea siguiente.
+        Pattern streetBefore = Pattern.compile(
+                "(?iu)(?:\\bc/|\\bcalle\\b|\\bavda\\b|\\bavenida\\b|\\bplaza\\b|\\bpza\\b|" +
+                "\\bpaseo\\b|\\bctra\\b|\\bcarretera\\b|\\bcamino\\b|\\bpol[\\u00edi]gono\\b)[^\\n]*$");
 
         for (int i = 0; i < headLines; i++) {
             LayoutDocument.LayoutLine line = page.lines().get(i);
@@ -952,6 +962,7 @@ public class InvoiceFieldsExtractor {
             while (lm.find()) {
                 // Saltar "Albarán nº ..." y "Nº Cliente/Cuenta/Pedido...".
                 if (albaranBefore.matcher(text.substring(0, lm.start())).find()) continue;
+                if (streetBefore.matcher(text.substring(0, lm.start())).find()) continue;
                 if (notInvoiceAfterLabel.matcher(text.substring(lm.end())).find()) continue;
                 labelEnd = lm.end();
                 break;
@@ -1977,12 +1988,33 @@ public class InvoiceFieldsExtractor {
             "FACTURACIÓN POR OPERACIONES REALIZADAS CON TARJETA SOLRED MÁS"
     );
 
+    /** SCAN-2 — título "FACTURA" pegado al final de la línea del emisor (OCR). */
+    private static final Pattern TRAILING_INVOICE_TITLE = Pattern.compile(
+            // Basura OCR permitida antes: una minúscula suelta ("a") o signos.
+            "(?:\\s+(?:[a-z]|[^\\p{L}\\d\\s]{1,2}))*\\s+(?i:F\\s?A\\s?C\\s?T\\s?U\\s?R\\s?A)\\s*$");
+
+    /**
+     * SCAN-2 — "Número" a secas con el valor detrás, típico de programas de
+     * tienda; en escaneos el OCR lee los bordes de la tabla como "|" o "["
+     * ("[Número | 26383 | Fecha"). Solo como último recurso.
+     */
+    private static final Pattern BARE_NUMERO_LABEL = Pattern.compile(
+            "(?iu)(?<!\\p{L})n[u\\u00fa]mero[\\s|:\\[\\]]*([0-9][0-9A-Z\\-/]{2,19})(?![\\p{L}\\d])");
+
     private String guessSupplierNameFromHead(String head, String emitterNif) {
         if (head == null || head.isBlank()) return null;
         String[] lines = head.split("\n");
         for (String raw : lines) {
             String s = raw.trim();
+            // SCAN-2: en facturas escaneadas el OCR junta en una línea el
+            // nombre del emisor (izquierda) y el título "FACTURA" (derecha),
+            // a veces partido por letras ("SERGIO RODRIGUEZ a F ACTU R A").
+            // Se quita ese título del final y se sigue con el nombre.
+            s = TRAILING_INVOICE_TITLE.matcher(s).replaceFirst("").trim();
             if (s.length() < 3 || s.length() > 120) continue;
+            // SCAN-2: línea que empieza por código postal = dirección
+            // ("18680-SALOBREÑA"), nunca la razón social.
+            if (s.matches("^\\d{5}\\b.*")) continue;
             // Bloqueo por blacklist de cabeceras conocidas
             String upper = s.toUpperCase();
             boolean blacklisted = false;

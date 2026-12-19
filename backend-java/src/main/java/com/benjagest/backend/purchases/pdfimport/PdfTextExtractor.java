@@ -279,7 +279,7 @@ public class PdfTextExtractor {
      * línea por renglón). Sin coordenadas reales: las heurísticas por
      * columna degradan con gracia y las textuales funcionan igual.
      */
-    private static LayoutDocument syntheticLayoutFromText(String text) {
+    static LayoutDocument syntheticLayoutFromText(String text) {  // package: tests
         LayoutDocument doc = new LayoutDocument();
         doc.markFromOcr();
         LayoutDocument.LayoutPage page = new LayoutDocument.LayoutPage(1, 595f, 842f);
