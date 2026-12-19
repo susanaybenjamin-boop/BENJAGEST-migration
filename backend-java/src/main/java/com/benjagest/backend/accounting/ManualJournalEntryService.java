@@ -417,7 +417,9 @@ public class ManualJournalEntryService {
                  WHERE p.company_id = ? AND p.id <> ?
                    AND p.status = 'POSTED'
                    AND p.total_amount = ?
-                   AND (p.supplier_nif IS NULL OR ? IS NULL OR p.supplier_nif = ?)
+                   AND (p.supplier_nif IS NULL OR ? IS NULL
+                        OR REPLACE(REPLACE(REPLACE(UPPER(p.supplier_nif),' ',''),'-',''),'.','')
+                         = REPLACE(REPLACE(REPLACE(UPPER(?),' ',''),'-',''),'.',''))
                    AND ((p.invoice_number IS NOT NULL AND p.invoice_number <> ''
                          AND UPPER(p.invoice_number) = UPPER(COALESCE(?, '')))
                         OR p.invoice_date = ?)

@@ -42,8 +42,18 @@ public class PurchaseInvoiceController {
 
     @PostMapping
     public ResponseEntity<PurchaseInvoice> save(
-            @Valid @RequestBody PurchaseInvoiceService.SaveRequest req) {
-        var result = service.save(req);
+            @Valid @RequestBody PurchaseInvoiceService.SaveRequest req,
+            // DUP-GUARDAR: force=true guarda aunque haya un gasto parecido
+            // (el usuario ya lo ha confirmado).
+            @RequestParam(value = "force", required = false, defaultValue = "false") boolean force) {
+        var result = service.save(req, !force);
+        if (result.possibleDuplicate()) {
+            // 409 + cabecera: NO se ha guardado; el cuerpo es el gasto parecido
+            // para que la UI pregunte "¿guardar igualmente?".
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .header("X-Possible-Duplicate", "true")
+                    .body(result.invoice());
+        }
         if (result.duplicate()) {
             // 409 Conflict + la factura ya existente (la UI redirige al detalle).
             return ResponseEntity.status(HttpStatus.CONFLICT).body(result.invoice());
