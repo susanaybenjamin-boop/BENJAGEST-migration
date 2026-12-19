@@ -64,6 +64,10 @@ public class InvoiceFieldsExtractor {
      * número y la letra están en glyphs separados. La regex normaliza
      * en {@link #cleanNif} eliminando el espacio.
      */
+    /** AMZ-NUM — nº de factura de Amazon: "ES6" + 9-11 alfanuméricos. */
+    private static final Pattern AMAZON_INVOICE_NO =
+            Pattern.compile("\\bES6[0-9A-Z]{9,11}\\b");
+
     private static final Pattern NIF_PATTERN = Pattern.compile(
             // OCR-UPLOAD: también "23803500-H" (DNI con guion, ropa de trabajo).
             "\\b([XYZxyz]?\\d{7,8}[\\s\\-]?[A-HJ-NP-TV-Za-hj-np-tv-z]|" +
@@ -619,7 +623,7 @@ public class InvoiceFieldsExtractor {
         textForNumber = textForNumber
                 .replaceAll("(?iu)albar[\\u00e1a]n\\s+n[\\u00ba\\u00b0\\u00aa]?\\.?\\s*:?\\s*\\d+", "")
                 .replaceAll("(?iu)(?<!\\p{L})n[\\u00ba\\u00b0\\u00aa]?\\.?\\s*(?:de\\s+)?" +
-                        "(?:cliente|cuenta|pedido|colegiado|operaci[\\u00f3o]n)\\s*:?\\s*[A-Z0-9 /.\\-]*", "");
+                        "(?:cliente|cuenta|pedido|referencia(?:\\s+de\\s+pago)?|colegiado|operaci[\\u00f3o]n)\\s*:?\\s*[A-Za-z0-9 /.\\-]*", "");
         String invoiceNumber = guessInvoiceNumberByLayout(layout);
         if (invoiceNumber == null) {
             invoiceNumber = findFirstGroup(INVOICE_NUMBER_PATTERN, textForNumber, 1);
@@ -658,6 +662,22 @@ public class InvoiceFieldsExtractor {
         // PDF-EXTRACT-2: las líneas de ALBARÁN se excluyen de la búsqueda —
         // "Albarán nº: 2740 Fecha: 20/03/2026" (Forjados) ganaba a la fecha
         // real de la factura ("24-mar.-2026").
+        // AMZ-NUM: un IMPORTE ("27.90", "1.205,68") nunca es un nº de
+        // factura. Con el texto revuelto de algunas de Amazon la cascada
+        // acababa cogiendo un precio; mejor vacío que un número falso.
+        if (invoiceNumber != null
+                && invoiceNumber.trim().matches("-?\\d{1,3}(?:[.,]\\d{3})*[.,]\\d{2}")) {
+            invoiceNumber = null;
+        }
+        // AMZ-NUM: en las facturas de Amazon (venda Amazon EU o un vendedor
+        // tercero) el nº SIEMPRE tiene la forma "ES6" + 9-11 alfanuméricos
+        // (ES6N7VC7AEUS, ES6013CKF4GAZS). Si el texto viene revuelto y la
+        // cascada no lo encontró, se busca por esa forma.
+        if (text.toLowerCase().contains("amazon")
+                && (invoiceNumber == null || !AMAZON_INVOICE_NO.matcher(invoiceNumber).matches())) {
+            Matcher am = AMAZON_INVOICE_NO.matcher(text);
+            if (am.find()) invoiceNumber = am.group();
+        }
         String textForDate = text.replaceAll("(?iu)[^\\n]*albar[\\u00e1a]n[^\\n]*", "");
         LocalDate invoiceDate = findInvoiceDateLabeled(textForDate);
         if (invoiceDate == null) invoiceDate = findFirstDate(textForDate);
@@ -899,6 +919,11 @@ public class InvoiceFieldsExtractor {
                 "|factura\\s*n[\\u00ba\\u00b0\\u2070]?" +
                 "|invoice\\s*(?:no|#|number)?" +
                 "|n[uú]mero\\s+factura" +
+                // AMZ-NUM 2026-12-19: Amazon pone "Número de la factura
+                // ES61KRQ8AEUD" (vendedor tercero) o "Número del documento
+                // ES6N7VC7AEUS" (vende Amazon EU).
+                "|n[uú]mero\\s+de\\s+la\\s+factura" +
+                "|n[uú]mero\\s+del\\s+documento" +
                 "|nro\\.?\\s*factura?" +
                 "|num\\.?\\s*factura?" +
                 ")\\b");
@@ -914,7 +939,9 @@ public class InvoiceFieldsExtractor {
         // "Nº Cliente: 1391" (Forjados) devolvía 1391 como nº de factura.
         Pattern notInvoiceAfterLabel = Pattern.compile(
                 "(?iu)^\\s*:?\\s*(?:de\\s+)?(?:cliente|cuenta|pedido|proveedor|" +
-                "colegiado|operaci[\\u00f3o]n|o\\.?\\s*r\\.?)\\b");
+                // AMZ-NUM: "Nº de referencia de pago T6hw1Oy..." de Amazon NO
+                // es el nº de factura (se cogía en todas las de Amazon).
+                "referencia|colegiado|operaci[\\u00f3o]n|o\\.?\\s*r\\.?)\\b");
         Pattern albaranBefore = Pattern.compile("(?iu)albar[\\u00e1a]n\\s*$");
 
         for (int i = 0; i < headLines; i++) {
@@ -1566,33 +1593,6 @@ public class InvoiceFieldsExtractor {
                     return row;
                 }
             }
-        }
-        return null;
-    }
-
-    /**
-     * PDF-EXTRACT-2 — frase "Desglose de Impuestos: Impuesto 6,21 € al 21%
-     * sobre 29,59 €" (Hermanos Arenas). El OCR corrompe la tabla de totales
-     * ("s1€") pero esta frase trae cuota, % y base legibles. total = base+cuota.
-     */
-    private TotalsRow findDesgloseTotals(String text) {
-        Pattern p = Pattern.compile(
-                "(?i)impuestos?\\s+(-?\\d{1,3}(?:\\.\\d{3})*[,.]\\d{2})\\s*\\u20ac?" +
-                "\\s+al\\s+(\\d{1,2}(?:[,.]\\d{1,2})?)\\s*%\\s*" +
-                "sobre\\s+(-?\\d{1,3}(?:\\.\\d{3})*[,.]\\d{2})");
-        Matcher m = p.matcher(text);
-        if (!m.find()) return null;
-        BigDecimal cuota = parseAmount(m.group(1));
-        BigDecimal pct = parseAmount(m.group(2));
-        BigDecimal base = parseAmount(m.group(3));
-        if (cuota == null || base == null || base.signum() == 0) return null;
-        // Sanidad: cuota ≈ base×pct/100 (±0,05 — el OCR redondea raro).
-        if (pct != null && base.multiply(pct)
-                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
-                .subtract(cuota).abs().compareTo(new BigDecimal("0.05")) > 0) {
-            return null;
-        }
-        TotalsRow row = new TotalsRow();
             // OCR-UPLOAD — fila [base, cuota IVA, cuota RE] con el TOTAL en la
             // línea siguiente (programas de tienda: "Base Imponible % IVA %
             // RE" / "140,00 21 29,40 0 0,00" / "169,40 Euros"). Solo vale si
@@ -1620,6 +1620,33 @@ public class InvoiceFieldsExtractor {
                     }
                 }
             }
+        }
+        return null;
+    }
+
+    /**
+     * PDF-EXTRACT-2 — frase "Desglose de Impuestos: Impuesto 6,21 € al 21%
+     * sobre 29,59 €" (Hermanos Arenas). El OCR corrompe la tabla de totales
+     * ("s1€") pero esta frase trae cuota, % y base legibles. total = base+cuota.
+     */
+    private TotalsRow findDesgloseTotals(String text) {
+        Pattern p = Pattern.compile(
+                "(?i)impuestos?\\s+(-?\\d{1,3}(?:\\.\\d{3})*[,.]\\d{2})\\s*\\u20ac?" +
+                "\\s+al\\s+(\\d{1,2}(?:[,.]\\d{1,2})?)\\s*%\\s*" +
+                "sobre\\s+(-?\\d{1,3}(?:\\.\\d{3})*[,.]\\d{2})");
+        Matcher m = p.matcher(text);
+        if (!m.find()) return null;
+        BigDecimal cuota = parseAmount(m.group(1));
+        BigDecimal pct = parseAmount(m.group(2));
+        BigDecimal base = parseAmount(m.group(3));
+        if (cuota == null || base == null || base.signum() == 0) return null;
+        // Sanidad: cuota ≈ base×pct/100 (±0,05 — el OCR redondea raro).
+        if (pct != null && base.multiply(pct)
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+                .subtract(cuota).abs().compareTo(new BigDecimal("0.05")) > 0) {
+            return null;
+        }
+        TotalsRow row = new TotalsRow();
         row.base = base; row.vatPercent = pct; row.vatAmount = cuota;
         row.total = base.add(cuota);
         return row;
