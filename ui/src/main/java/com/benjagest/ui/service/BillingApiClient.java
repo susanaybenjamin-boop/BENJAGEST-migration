@@ -1340,7 +1340,9 @@ public class BillingApiClient {
                     decimalField(obj, "paidAmount"),
                     textField(obj, "invoiceType"),
                     textField(obj, "originalInvoiceId"),
-                    !textField(obj, "pdfPath").isEmpty()
+                    !textField(obj, "pdfPath").isEmpty(),
+                    decimalField(obj, "subtotal"),
+                    decimalField(obj, "vatTotal")
             ));
         }
         return list;

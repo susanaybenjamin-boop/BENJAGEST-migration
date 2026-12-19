@@ -82,6 +82,8 @@ public class BillingInvoicesScreen extends ScreenBase {
     private boolean resettingFilters;
     private javafx.animation.PauseTransition customerDebounce;
     private static final String PERIOD_YEAR = "YEAR";
+    // LIST-TOTALES — suma de lo que se ve en el listado.
+    private com.benjagest.ui.support.ListTotalsBar billingTotals;
     private TableView<SalesInvoiceSummary> billingTable;
 
     public BillingInvoicesScreen(BillingApiClient billingApiClient,
@@ -313,7 +315,11 @@ public class BillingInvoicesScreen extends ScreenBase {
         colReflejo.setPrefWidth(170);
 
         billingTable.getColumns().addAll(List.of(colNumber, colCustomer, colDate, colDue, colStatus, colPayment, colTotal, colReflejo));
+        billingTotals = new com.benjagest.ui.support.ListTotalsBar(
+                "list.totals.invoices", "list.totals.pending_collection", "list.totals.sales_note");
+        billingTable.itemsProperty().addListener((o, ov, nv) -> refreshTotals());
         billingTable.setItems(FXCollections.observableArrayList(initialList));
+        refreshTotals();
         // PAGO-2 — la lista inicial que trae el shell viene SIN filtrar; si
         // hemos aterrizado con intención hay que volver a pedirla ya filtrada.
         if (landedWithIntent) {
@@ -370,7 +376,7 @@ public class BillingInvoicesScreen extends ScreenBase {
         hint.setWrapText(true);
         hint.getStyleClass().add("settings-hint");
 
-        VBox topBlock = new VBox(8, header, hint, filters);
+        VBox topBlock = new VBox(8, header, hint, filters, billingTotals.node());
 
         // Barra de acciones contextual: validar borrador, eliminar
         // borrador, generar PDF. Cada boton se autohabilita segun el
@@ -1108,6 +1114,32 @@ public class BillingInvoicesScreen extends ScreenBase {
             case "HISTORICAL" -> t("editor.kind.historical");
             default -> code;
         };
+    }
+
+    /**
+     * LIST-TOTALES — suma lo facturado de verdad entre lo que se ve: fuera
+     * borradores, pendientes de aprobar, borradores cancelados y proformas.
+     * Una anulada (VOIDED) cuenta y su rectificativa en negativo la deja a 0.
+     */
+    private void refreshTotals() {
+        if (billingTotals == null || billingTable == null || billingTable.getItems() == null) return;
+        int n = 0;
+        java.math.BigDecimal base = java.math.BigDecimal.ZERO, vat = java.math.BigDecimal.ZERO,
+                total = java.math.BigDecimal.ZERO, pending = java.math.BigDecimal.ZERO;
+        for (SalesInvoiceSummary inv : billingTable.getItems()) {
+            boolean issued = "VALIDATED".equals(inv.status()) || "VOIDED".equals(inv.status());
+            if (!issued || "PROFORMA".equals(inv.invoiceType())) continue;
+            n++;
+            base = base.add(com.benjagest.ui.support.ListTotalsBar.nz(inv.subtotal()));
+            vat = vat.add(com.benjagest.ui.support.ListTotalsBar.nz(inv.vatTotal()));
+            total = total.add(com.benjagest.ui.support.ListTotalsBar.nz(inv.total()));
+            if (!inv.collectionNotApplicable()) {
+                java.math.BigDecimal due = com.benjagest.ui.support.ListTotalsBar.nz(inv.total())
+                        .subtract(com.benjagest.ui.support.ListTotalsBar.nz(inv.paidAmount()));
+                if (due.signum() > 0) pending = pending.add(due);
+            }
+        }
+        billingTotals.update(n, base, vat, total, pending);
     }
 
     private void autoReload() {
