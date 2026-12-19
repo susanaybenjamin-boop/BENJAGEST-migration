@@ -42,6 +42,14 @@ $out        = "$dist\msi"
 $jpackage = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME "bin\jpackage.exe" } else { "jpackage" }
 
 Write-Host "==> Variante: $Variant" -ForegroundColor Magenta
+# REL-GUARD (2026-12-19): la app compara su APP_VERSION con la ultima release
+# de GitHub. Si no coincide con -Version, el programa instalado se cree viejo
+# y ofrece actualizar en bucle (paso con la 0.1.84). No se construye sin ella.
+$updSrc = Get-Content -Raw "ui\src\main\java\com\benjagest\ui\service\UpdateService.java"
+if ($updSrc -notmatch ('APP_VERSION = "' + [regex]::Escape($version) + '"')) {
+    throw "UpdateService.APP_VERSION no es $version. Haz el bump antes de construir el .msi (si no, la app pedira actualizar en bucle)."
+}
+
 
 # Aviso temprano si WiX no esta.
 if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
