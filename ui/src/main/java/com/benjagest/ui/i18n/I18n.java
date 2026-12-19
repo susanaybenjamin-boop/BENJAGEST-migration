@@ -7545,6 +7545,14 @@ public final class I18n {
             case "accounting.fin.model303" -> "Form 303 (est.)";
             // M130-2 — estimacion del pago fraccionado de IRPF, junto a la del 303.
             case "accounting.fin.model130" -> "Form 130 (est.)";
+            case "accounting.fin.year" -> "Year";
+            case "accounting.fin.period" -> "Period";
+            case "accounting.fin.period.year" -> "Full year";
+            case "accounting.fin.period.q1" -> "Q1 (Jan-Mar)";
+            case "accounting.fin.period.q2" -> "Q2 (Apr-Jun)";
+            case "accounting.fin.period.q3" -> "Q3 (Jul-Sep)";
+            case "accounting.fin.period.q4" -> "Q4 (Oct-Dec)";
+            case "accounting.fin.period.custom" -> "Custom";
             case "accounting.fin.model130.quarter" -> "estimated, Q{q}";
             case "accounting.fin.estimated" -> "estimated";
             case "accounting.fin.pending_collections" -> "Pending collections";
@@ -9042,6 +9050,14 @@ public final class I18n {
             case "accounting.fin.model303" -> "Modelo 303 (est.)";
             // M130-2 — estimacion del pago fraccionado de IRPF, junto a la del 303.
             case "accounting.fin.model130" -> "Modelo 130 (est.)";
+            case "accounting.fin.year" -> "Año";
+            case "accounting.fin.period" -> "Periodo";
+            case "accounting.fin.period.year" -> "Año completo";
+            case "accounting.fin.period.q1" -> "1T (ene-mar)";
+            case "accounting.fin.period.q2" -> "2T (abr-jun)";
+            case "accounting.fin.period.q3" -> "3T (jul-sep)";
+            case "accounting.fin.period.q4" -> "4T (oct-dic)";
+            case "accounting.fin.period.custom" -> "Personalizado";
             case "accounting.fin.model130.quarter" -> "estimado, T{q}";
             case "accounting.fin.estimated" -> "estimado";
             case "accounting.fin.pending_collections" -> "Pendiente de cobro";
