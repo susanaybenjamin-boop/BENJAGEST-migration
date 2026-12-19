@@ -388,6 +388,23 @@ public class SalesInvoiceRepository {
                                       String customerIdFilter,
                                       String invoiceTypeFilter,
                                       int limit) {
+        return findAll(statusFilter, paymentStatusFilter, customerIdFilter, invoiceTypeFilter,
+                limit, null, null, null);
+    }
+
+    /**
+     * FAC-FILTROS (2026-12-19) — el listado de Facturación filtra también por
+     * fecha de factura (año / trimestre / mes, la UI manda el rango) y por
+     * cliente (parte del nombre o del NIF, sin importar espacios ni guiones).
+     */
+    public List<SalesInvoice> findAll(String statusFilter,
+                                      String paymentStatusFilter,
+                                      String customerIdFilter,
+                                      String invoiceTypeFilter,
+                                      int limit,
+                                      java.time.LocalDate dateFrom,
+                                      java.time.LocalDate dateTo,
+                                      String customerText) {
         StringBuilder sql = new StringBuilder("""
                 SELECT i.id, i.company_id, i.customer_id, c.legal_name AS customer_legal_name,
                        c.tax_identifier AS customer_tax_id,
@@ -423,6 +440,23 @@ public class SalesInvoiceRepository {
         if (invoiceTypeFilter != null && !invoiceTypeFilter.isBlank()) {
             sql.append("   AND i.invoice_type = ?\n");
             args.add(invoiceTypeFilter.trim());
+        }
+        if (dateFrom != null) {
+            sql.append("   AND i.invoice_date >= ?\n");
+            args.add(dateFrom);
+        }
+        if (dateTo != null) {
+            sql.append("   AND i.invoice_date <= ?\n");
+            args.add(dateTo);
+        }
+        if (customerText != null && !customerText.isBlank()) {
+            String txt = customerText.trim().toUpperCase();
+            String nif = txt.replaceAll("[\\s\\-.]", "");
+            sql.append("   AND (UPPER(c.legal_name) LIKE ?"
+                    + " OR (? <> '' AND REPLACE(REPLACE(REPLACE(UPPER(c.tax_identifier),' ',''),'-',''),'.','') LIKE ?))\n");
+            args.add("%" + txt + "%");
+            args.add(nif);
+            args.add("%" + nif + "%");
         }
         // Ocultar borradores cancelados: el soft-cancel de un DRAFT lo deja
         // en status CANCELLED sin numero fiscal, y el usuario espera que
