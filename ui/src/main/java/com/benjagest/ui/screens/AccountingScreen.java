@@ -2234,8 +2234,15 @@ public class AccountingScreen {
         runNow.setOnAction(e -> {
             RecurringTask sel = recurringTable.getSelectionModel().getSelectedItem();
             if (sel == null) return;
-            async(() -> { api.runRecurringNow(sel.id(), LocalDate.now()); return null; },
-                    v -> loadRecurring(),
+            LocalDate today = LocalDate.now();
+            var choice = com.benjagest.ui.support.RecurringRunPrompt.ask(sel, today, tt);
+            if (choice.isEmpty()) return;
+            async(() -> { api.runRecurringNow(sel.id(), today, choice.get().mode()); return null; },
+                    v -> com.benjagest.ui.support.RefreshBus.emit(
+                            com.benjagest.ui.support.RefreshBus.TOPIC_SALES,
+                            com.benjagest.ui.support.RefreshBus.TOPIC_PURCHASES,
+                            com.benjagest.ui.support.RefreshBus.TOPIC_JOURNAL,
+                            com.benjagest.ui.support.RefreshBus.TOPIC_RECURRING),
                     err -> showError(tt.apply("accounting.error.run_now"), err));
         });
         Button toggle = new Button(tt.apply("accounting.action.toggle"));

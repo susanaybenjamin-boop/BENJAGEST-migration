@@ -13053,17 +13053,13 @@ public class BenjagestUiApplication extends Application
     private void runRecurringTaskNow(
             com.benjagest.ui.model.AccountingModels.RecurringTask task,
             Runnable onDone) {
-        javafx.scene.control.Alert confirm = new javafx.scene.control.Alert(
-                javafx.scene.control.Alert.AlertType.CONFIRMATION,
-                t("recurring.confirm.run_now") + "\n\n" + task.name(),
-                javafx.scene.control.ButtonType.OK,
-                javafx.scene.control.ButtonType.CANCEL);
-        confirm.setHeaderText(t("recurring.action.run_now"));
-        var res = confirm.showAndWait();
-        if (res.isEmpty() || res.get() != javafx.scene.control.ButtonType.OK) return;
+        LocalDate today = LocalDate.now();
+        var choice = com.benjagest.ui.support.RecurringRunPrompt.ask(task, today, this::t);
+        if (choice.isEmpty()) return;
+        String mode = choice.get().mode();
         new Thread(() -> {
             try {
-                accountingApiClient.runRecurringNow(task.id(), LocalDate.now());
+                accountingApiClient.runRecurringNow(task.id(), today, mode);
                 javafx.application.Platform.runLater(() -> {
                     if (onDone != null) onDone.run();
                     // Slice 3H-3 — Notificar a TODOS los listados que
@@ -13075,7 +13071,8 @@ public class BenjagestUiApplication extends Application
                     com.benjagest.ui.support.RefreshBus.emit(
                             com.benjagest.ui.support.RefreshBus.TOPIC_SALES,
                             com.benjagest.ui.support.RefreshBus.TOPIC_PURCHASES,
-                            com.benjagest.ui.support.RefreshBus.TOPIC_JOURNAL);
+                            com.benjagest.ui.support.RefreshBus.TOPIC_JOURNAL,
+                            com.benjagest.ui.support.RefreshBus.TOPIC_RECURRING);
                     new javafx.scene.control.Alert(
                             javafx.scene.control.Alert.AlertType.INFORMATION,
                             t("recurring.run_now.success") + "\n\n"

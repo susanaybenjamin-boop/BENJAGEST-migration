@@ -293,6 +293,15 @@ public class RecurringTaskService {
     // marca la transacción como rollback-only y al final del método
     // se lanza UnexpectedRollbackException.
     public RunView runOne(String taskId, LocalDate scheduledDate) {
+        return runOne(taskId, scheduledDate, null);
+    }
+
+    /**
+     * REC-ADELANTAR — {@code mode} dice qué hacer con la próxima ejecución
+     * cuando se lanza a mano ANTES de que toque (ver {@link ManualRunMode}).
+     * {@code null} = comportamiento del cron.
+     */
+    public RunView runOne(String taskId, LocalDate scheduledDate, ManualRunMode mode) {
         long t0 = System.currentTimeMillis();
         RecurringTaskView task = get(taskId);
         final String capturedCompanyId = tenantContext.getCurrentCompanyId();
@@ -360,7 +369,7 @@ public class RecurringTaskService {
                 default -> {
                     status = "SKIPPED";
                     message = "kind no implementado: " + task.kind();
-                    return finalize(task, scheduledDate, status, null, null, message, t0);
+                    return finalize(task, scheduledDate, status, null, null, message, t0, mode);
                 }
             }
             status = generatedId == null ? "SKIPPED" : "OK";
@@ -377,12 +386,12 @@ public class RecurringTaskService {
             // Restaurar el tenant después del REQUIRES_NEW.
             tenantContext.setCurrentCompanyId(capturedCompanyId);
         }
-        return finalize(task, scheduledDate, status, generatedId, generatedKind, message, t0);
+        return finalize(task, scheduledDate, status, generatedId, generatedKind, message, t0, mode);
     }
 
     private RunView finalize(RecurringTaskView task, LocalDate scheduledDate,
                                String status, String generatedId, String generatedKind,
-                               String message, long t0) {
+                               String message, long t0, ManualRunMode mode) {
         long duration = System.currentTimeMillis() - t0;
         String runId = UUID.randomUUID().toString();
         jdbcTemplate.update("""
@@ -405,9 +414,7 @@ public class RecurringTaskService {
         // causa (y mientras tanto recibe el aviso que emite el scheduler).
         // OK y SKIPPED sí avanzan: SKIPPED es una decisión del motor (kind no
         // implementado, nada que generar), no un fallo recuperable.
-        LocalDate nextRun = "ERROR".equals(status)
-                ? scheduledDate
-                : computeNextRun(task, scheduledDate);
+        LocalDate nextRun = nextRunAfter(task, scheduledDate, status, mode);
         jdbcTemplate.update("""
                 UPDATE recurring_tasks
                    SET last_run_date = ?, last_run_status = ?, last_run_message = ?,
@@ -868,7 +875,28 @@ public class RecurringTaskService {
     //  Cálculo de next_run_date
     // ====================================================================
 
-    private LocalDate computeNextRun(RecurringTaskView task, LocalDate executed) {
+    /**
+     * Próxima fecha tras una ejecución.
+     *
+     * <p>REC-ADELANTAR (2026-12-31): una ejecución manual anterior a la fecha
+     * programada calculaba la siguiente desde HOY. Con una cuota del día 1
+     * lanzada el 31-12 salía el 01-01, es decir, se repetía al día siguiente.
+     * Con {@code mode} se decide: ADVANCE consume la programada y salta a la
+     * posterior; EXTRA deja la programada como estaba. Si el lanzamiento no
+     * generó nada (ERROR o SKIPPED), la programada tampoco se toca.
+     */
+    static LocalDate nextRunAfter(RecurringTaskView task, LocalDate executed,
+                                  String status, ManualRunMode mode) {
+        LocalDate planned = task.nextRunDate();
+        if (mode != null && planned != null && planned.isAfter(executed)) {
+            return "OK".equals(status) && mode == ManualRunMode.ADVANCE
+                    ? computeNextRun(task, planned)
+                    : planned;
+        }
+        return "ERROR".equals(status) ? executed : computeNextRun(task, executed);
+    }
+
+    private static LocalDate computeNextRun(RecurringTaskView task, LocalDate executed) {
         LocalDate base = executed;
         return switch (task.frequency()) {
             case "DAILY" -> base.plusDays(1);
@@ -894,7 +922,7 @@ public class RecurringTaskService {
         return today.plusDays(1);
     }
 
-    private LocalDate adjustToDom(LocalDate d, Integer dayOfMonth) {
+    private static LocalDate adjustToDom(LocalDate d, Integer dayOfMonth) {
         if (dayOfMonth == null) return d;
         int last = d.with(TemporalAdjusters.lastDayOfMonth()).getDayOfMonth();
         int dom = Math.min(dayOfMonth, last);
@@ -1039,6 +1067,14 @@ public class RecurringTaskService {
     // ====================================================================
     //  DTOs
     // ====================================================================
+
+    /** Qué hacer con la próxima ejecución al lanzar una tarea antes de tiempo. */
+    public enum ManualRunMode {
+        /** Se adelanta la programada: la siguiente pasa al periodo posterior. */
+        ADVANCE,
+        /** Es una ejecución de más: la programada se mantiene. */
+        EXTRA
+    }
 
     public record RecurringTaskRequest(
             String kind, String name, String description,

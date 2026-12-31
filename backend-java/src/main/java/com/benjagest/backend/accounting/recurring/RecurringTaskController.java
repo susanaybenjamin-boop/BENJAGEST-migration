@@ -176,9 +176,11 @@ public class RecurringTaskController {
     public RecurringTaskService.RunView runOne(
             @PathVariable("id") String id,
             @RequestParam(value = "date", required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(value = "mode", required = false)
+            RecurringTaskService.ManualRunMode mode) {
         RecurringTaskService.RunView view = service.runOne(
-                id, date == null ? LocalDate.now() : date);
+                id, date == null ? LocalDate.now() : date, mode);
         // Slice 3H-4 — Si la ejecución falló (status=ERROR), el service
         // captura la excepción internamente para dejar registro en la
         // historia, pero hasta ahora devolvía 200 OK al frontend → el
