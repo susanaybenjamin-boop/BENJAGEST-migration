@@ -4349,7 +4349,8 @@ public final class I18n {
             case "profile.save.success.body" -> "Your preferences have been updated.";
             case "profile.fail.title" -> "Could not load / save preferences";
             case "lock.title" -> "Session locked";
-            case "lock.subtitle" -> "Enter your PIN to continue. Use Logout if you want to switch user.";
+            case "lock.curtain.hint" -> "Click here to enter your PIN";
+            case "lock.subtitle" -> "Enter your PIN to continue.";
             case "lock.btn.unlock" -> "Unlock";
             case "lock.keypad.show" -> "On-screen keypad";
             case "lock.keypad.hide" -> "Hide keypad";
@@ -4383,7 +4384,8 @@ public final class I18n {
             case "profile.save.success.body" -> "Tus preferencias se han actualizado.";
             case "profile.fail.title" -> "No se pudieron cargar / guardar preferencias";
             case "lock.title" -> "Sesión bloqueada";
-            case "lock.subtitle" -> "Introduce tu PIN para continuar. Pulsa Salir si quieres cambiar de usuario.";
+            case "lock.curtain.hint" -> "Haz clic aquí para poner tu PIN";
+            case "lock.subtitle" -> "Introduce tu PIN para continuar.";
             case "lock.btn.unlock" -> "Desbloquear";
             case "lock.keypad.show" -> "Teclado en pantalla";
             case "lock.keypad.hide" -> "Ocultar teclado";

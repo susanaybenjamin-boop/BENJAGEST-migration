@@ -175,6 +175,8 @@ public class BenjagestUiApplication extends Application
     private final Map<String, Button> navigationButtons = new LinkedHashMap<>();
 
     private BorderPane root;
+    /** Raíz de la escena principal: {@link #root} y, bloqueado, la cortina encima. */
+    private StackPane windowStack;
     private SessionInfo session;
     private Language language = Language.ES;
     private AppMode appMode = AppMode.ADVISORY;
@@ -235,7 +237,10 @@ public class BenjagestUiApplication extends Application
         double w = Math.min(1180, vb.getWidth());
         double h = Math.min(760, vb.getHeight());
 
-        Scene scene = new Scene(root, w, h);
+        // LOCK-VISTA: la ventana es una pila para poder echar la cortina del
+        // bloqueo por encima sin sacar `root` de la escena.
+        windowStack = new StackPane(root);
+        Scene scene = new Scene(windowStack, w, h);
         scene.getStylesheets().add(getClass().getResource("/com/benjagest/ui/app.css").toExternalForm());
         setupGlobalShortcuts(scene);
         // Máscara de fecha (dd-MM-yyyy) en todos los DatePicker de la ventana.
@@ -10474,7 +10479,8 @@ public class BenjagestUiApplication extends Application
     //    vuelve a cualquier ventana de BENJAGEST, sale la pantalla del PIN.
     // ------------------------------------------------------------
     private javafx.animation.Timeline silentLockWatcher = null;
-    private javafx.scene.paint.Paint silentLockPrevFill = null;
+    /** Cortina con reloj que tapa los datos durante el bloqueo en silencio. */
+    private StackPane lockCurtain = null;
 
     /** true si alguna ventana de BENJAGEST (principal o diálogo) tiene el foco. */
     private static boolean anyAppWindowFocused() {
@@ -10513,10 +10519,10 @@ public class BenjagestUiApplication extends Application
             return;
         }
         // Bloqueo en silencio: ocultar el contenido y esperar a que vuelva.
-        if (root != null && root.getScene() != null) {
-            silentLockPrevFill = root.getScene().getFill();
-            root.getScene().setFill(javafx.scene.paint.Color.web("#0a0f1a"));
+        if (windowStack != null) {
             root.setVisible(false);
+            lockCurtain = com.benjagest.ui.support.LockScreenView.curtain(this::t, this::activeLocale);
+            windowStack.getChildren().add(lockCurtain);
         }
         if (silentLockWatcher != null) silentLockWatcher.stop();
         silentLockWatcher = new javafx.animation.Timeline(
@@ -10542,13 +10548,11 @@ public class BenjagestUiApplication extends Application
     private void endSilentLock() {
         stopSilentLockWatcher();
         restoreSecondaryWindowsAfterLock();
-        if (root != null && !root.isVisible()) {
-            root.setVisible(true);
-            if (root.getScene() != null && silentLockPrevFill != null) {
-                root.getScene().setFill(silentLockPrevFill);
-            }
+        if (lockCurtain != null) {
+            windowStack.getChildren().remove(lockCurtain);
+            lockCurtain = null;
         }
-        silentLockPrevFill = null;
+        if (root != null) root.setVisible(true);
     }
 
     /** Muestra una Stage UNDECORATED modal pidiendo el PIN.
@@ -10647,10 +10651,10 @@ public class BenjagestUiApplication extends Application
 
         // ---- Fondo según salvapantallas ----
         StackPane background = new StackPane();
-        background.setStyle("-fx-background-color: linear-gradient(to bottom right, #0a0f1a, #0e1830);");
-        // Único salvapantallas: reloj sobre el fondo azul (el logo/carrusel se
-        // retiró por crash nativo D3D en Windows).
-        background.getChildren().add(buildScreensaverClock(stage));
+        background.setStyle(com.benjagest.ui.support.LockScreenView.BACKGROUND_STYLE);
+        // Mismo aspecto que la cortina del bloqueo en silencio, sin imágenes (el
+        // logo/carrusel se retiró por crash nativo D3D en Windows).
+        VBox lockClock = com.benjagest.ui.support.LockScreenView.clock(this::activeLocale);
 
         // Teclado numérico OCULTO (por si falla el teclado físico). Se muestra con
         // el enlace "Teclado" y escribe en el campo del PIN. Mismo estilo 3D que
@@ -10659,6 +10663,9 @@ public class BenjagestUiApplication extends Application
         GridPane keypad = new GridPane();
         keypad.setHgap(8); keypad.setVgap(8); keypad.setAlignment(Pos.CENTER);
         keypad.setVisible(false); keypad.setManaged(false);
+        // Con el teclado abierto el panel crece: el reloj le deja el sitio.
+        lockClock.visibleProperty().bind(keypad.visibleProperty().not());
+        lockClock.managedProperty().bind(lockClock.visibleProperty());
         java.util.Map<String, Button> lockKeys = new java.util.HashMap<>();
         String[] keys = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "⌫"};
         for (int i = 0; i < keys.length; i++) {
@@ -10711,10 +10718,14 @@ public class BenjagestUiApplication extends Application
         VBox pinBox = new VBox(14, title, sub, pin, err, toggleKeypad, keypad, unlock, logoutBtn);
         pinBox.setAlignment(Pos.CENTER);
         pinBox.setMaxWidth(360);
-        pinBox.setStyle("-fx-background-color: rgba(15, 27, 45, 0.85);"
-                + " -fx-background-radius: 14; -fx-padding: 30;");
-        background.getChildren().add(pinBox);
-        StackPane.setAlignment(pinBox, Pos.CENTER);
+        // Sin tope de alto el panel ocupaba toda la pantalla y tapaba el reloj.
+        pinBox.setMaxHeight(Region.USE_PREF_SIZE);
+        pinBox.setStyle("-fx-background-color: rgba(8, 20, 40, 0.55);"
+                + " -fx-background-radius: 18; -fx-padding: 28;"
+                + " -fx-border-color: rgba(255,255,255,0.18); -fx-border-radius: 18;");
+        VBox lockColumn = new VBox(30, lockClock, pinBox);
+        lockColumn.setAlignment(Pos.CENTER);
+        background.getChildren().add(lockColumn);
 
         // La Scene se crea CON el tamaño de la pantalla y el StackPane raíz la
         // rellena entera (antes, sin tamaño, quedaba del ancho del contenido → la
@@ -10722,6 +10733,8 @@ public class BenjagestUiApplication extends Application
         background.setMinSize(area.getWidth(), area.getHeight());
         background.setPrefSize(area.getWidth(), area.getHeight());
         Scene scene = new Scene(background, area.getWidth(), area.getHeight());
+        // Sin la hoja de estilos los botones y el teclado salían grises.
+        scene.getStylesheets().add(getClass().getResource("/com/benjagest/ui/app.css").toExternalForm());
         scene.setFill(javafx.scene.paint.Color.web("#0a0f1a"));
         stage.setScene(scene);
         stage.setOnCloseRequest(ev -> ev.consume());  // no se cierra por X
@@ -10734,33 +10747,6 @@ public class BenjagestUiApplication extends Application
         stage.setAlwaysOnTop(true);
         javafx.application.Platform.runLater(pin::requestFocus);
         stage.showAndWait();
-    }
-
-    private Node buildScreensaverClock(javafx.stage.Stage owner) {
-        Label clock = new Label();
-        clock.setStyle("-fx-text-fill: white; -fx-font-size: 96px;"
-                + " -fx-font-family: 'Segoe UI Light', 'Inter', monospace;"
-                + " -fx-opacity: 0.65;");
-        Label date = new Label();
-        date.setStyle("-fx-text-fill: #cbd5e1; -fx-font-size: 16px; -fx-opacity: 0.6;");
-        VBox box = new VBox(8, clock, date);
-        box.setAlignment(Pos.TOP_CENTER);
-        box.setPadding(new Insets(60, 0, 0, 0));
-        Runnable tick = () -> {
-            java.time.LocalTime now = java.time.LocalTime.now();
-            java.time.LocalDate today = java.time.LocalDate.now();
-            clock.setText(String.format("%02d:%02d", now.getHour(), now.getMinute()));
-            date.setText(today.format(java.time.format.DateTimeFormatter.ofPattern(
-                    "EEEE, d MMMM yyyy", activeLocale())));
-        };
-        tick.run();
-        javafx.animation.Timeline tl = new javafx.animation.Timeline(
-                new javafx.animation.KeyFrame(javafx.util.Duration.seconds(15),
-                        ev -> tick.run()));
-        tl.setCycleCount(javafx.animation.Timeline.INDEFINITE);
-        tl.play();
-        owner.setOnHidden(ev -> tl.stop());
-        return box;
     }
 
     private void showTeamModule() {
