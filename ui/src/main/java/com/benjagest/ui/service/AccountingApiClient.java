@@ -498,10 +498,15 @@ public class AccountingApiClient {
         delete("/accounting/recurring/" + id);
     }
 
-    public void runRecurringNow(String id, LocalDate date)
+    /**
+     * @param mode ADVANCE (consume la próxima programada), EXTRA (la mantiene)
+     *             o null si la tarea ya tocaba hoy.
+     */
+    public void runRecurringNow(String id, LocalDate date, String mode)
             throws IOException, InterruptedException {
-        String path = "/accounting/recurring/" + id + "/run-now"
-                + (date == null ? "" : "?date=" + date);
+        String path = "/accounting/recurring/" + id + "/run-now?date="
+                + (date == null ? LocalDate.now() : date)
+                + (mode == null ? "" : "&mode=" + mode);
         postRaw(path, "{}");
     }
 
