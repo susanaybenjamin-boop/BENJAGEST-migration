@@ -18,7 +18,7 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **Última actualización: 2027-01-01 — v0.1.93 — FILTRO-ANIO.**
+> **Última actualización: 2027-01-01 — v0.1.93 — FILTRO-ANIO.** Confirmada por Benjamin (*"todo correcto"*).
 >
 > - Ventas y Compras se abren en el año actual ("Limpiar" en Ventas vuelve a él). Nóminas y cuotas de la SS ya lo hacían y ganan "(todos)" (`/labor/payslips?year=0`).
 > - Al llegar desde un aviso o un indicador de pendientes (facturas vencidas, borradores, nóminas sin entregar...) la lista se abre en "(todos)": lo pendiente puede ser de años anteriores.
