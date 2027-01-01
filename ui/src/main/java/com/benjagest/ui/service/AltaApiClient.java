@@ -1020,8 +1020,28 @@ public class AltaApiClient {
                 intFieldOrZero(obj, "periodYear"),
                 intFieldOrNull(obj, "periodQuarter"),
                 intFieldOrNull(obj, "periodMonth"),
-                textField(obj, "deadlineAt")
+                textField(obj, "deadlineAt"),
+                boolField(obj, "applies"),
+                boolField(obj, "payable")
         ));
+    }
+
+    /** Régimen de la empresa (ESTIMACION_DIRECTA, MODULOS, SOCIEDAD, ATRIBUCION, DESCONOCIDO). */
+    public String taxRegime(int year) throws IOException, InterruptedException {
+        return textField(send(req(baseUrl + "/tax/profile?year=" + year).GET()).body(), "regime");
+    }
+
+    /** Las casillas guardadas de una declaración (la lista no las trae). */
+    public String filingData(String id) throws IOException, InterruptedException {
+        return unescapedField(send(req(baseUrl + "/tax/filings/" + id + "/data").GET()).body(), "data");
+    }
+
+    /** Registra el pago con su fecha. Devuelve si se creó el asiento. */
+    public boolean payFiling(String id, java.time.LocalDate date) throws IOException, InterruptedException {
+        HttpResponse<String> r = send(req(baseUrl + "/tax/filings/" + id + "/pay")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{" + field("date", date.toString()) + "}")));
+        return boolField(r.body(), "entryCreated");
     }
 
     private String filingBody(String modelCode, int year, Integer quarter, Integer month,
@@ -1202,9 +1222,10 @@ public class AltaApiClient {
     // ---- OPTYPE-3: modelo 349 (recapitulativa intracom). Reutiliza Aeat347Row
     //      (misma forma clave/NIF/nombre/T1-T4); la clave es A/E, no A/B. ----
 
-    public java.util.List<com.benjagest.ui.model.Aeat347Row> preview349(int year)
+    public java.util.List<com.benjagest.ui.model.Aeat347Row> preview349(int year, int fromMonth, int toMonth)
             throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/aeat/extras/349/" + year + "/preview").GET());
+        HttpResponse<String> r = send(req(baseUrl + "/aeat/extras/349/" + year + "/preview?from="
+                + fromMonth + "&to=" + toMonth).GET());
         return parse349Rows(r.body());
     }
 
@@ -1436,6 +1457,36 @@ public class AltaApiClient {
         int q2 = json.indexOf('"', q1 + 1);
         if (q2 < 0) return "";
         return json.substring(q1 + 1, q2);
+    }
+
+    /**
+     * Lee un campo string carácter a carácter, deshaciendo los escapes. Para valores
+     * largos que llevan comillas dentro (un JSON metido en un string): ni la regex de
+     * {@link #textField} ni {@link #rawStringField} valen ahí.
+     */
+    static String unescapedField(String json, String field) {
+        Matcher m = Pattern.compile("\"" + field + "\"\\s*:\\s*\"").matcher(json);
+        if (!m.find()) return "";
+        StringBuilder out = new StringBuilder();
+        for (int i = m.end(); i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '"') break;
+            if (c != '\\' || i + 1 >= json.length()) { out.append(c); continue; }
+            char e = json.charAt(++i);
+            switch (e) {
+                case 'n' -> out.append('\n');
+                case 't' -> out.append('\t');
+                case 'r' -> out.append('\r');
+                case 'b' -> out.append('\b');
+                case 'f' -> out.append('\f');
+                case 'u' -> {
+                    out.append((char) Integer.parseInt(json.substring(i + 1, i + 5), 16));
+                    i += 4;
+                }
+                default -> out.append(e);
+            }
+        }
+        return out.toString();
     }
 
     private boolean boolField(String json, String field) {

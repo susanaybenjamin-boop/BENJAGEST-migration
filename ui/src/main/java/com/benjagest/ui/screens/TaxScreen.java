@@ -28,8 +28,10 @@ public class TaxScreen extends ScreenBase {
     // En enero se presenta el 4T y los resúmenes del año que acaba de terminar.
     private int year = LocalDate.now().minusMonths(1).getYear();
     private Runnable onReload = () -> {};
+    /** Pestaña abierta: al recargar se vuelve a ella y no a la primera. */
+    private int selectedTab = 0;
+    private boolean showAllModels = false;
     private TableView<com.benjagest.ui.model.TaxFilingEntry> taxFilingsTable;
-    private TableView<com.benjagest.ui.model.TaxDueDateEntry> taxCalendarTable;
 
     public TaxScreen(AltaApiClient altaApiClient, Function<String, String> tt, Router router) {
         super(tt, router);
@@ -62,10 +64,21 @@ public class TaxScreen extends ScreenBase {
     private void load(Consumer<TaxBundle> ok, Runnable fail) {
         Task<TaxBundle> task = new Task<>() {
             @Override protected TaxBundle call() throws Exception {
-                return new TaxBundle(
-                        altaApiClient.listTaxModels(),
-                        altaApiClient.listFilings(year, null, null),
-                        altaApiClient.calendar(year));
+                var filings = altaApiClient.listFilings(year, null, null);
+                var rows = calendarRows(altaApiClient.calendar(year), filings);
+                // Lo del año pasado que vence en este (390, 347, 200...) y sigue sin
+                // hacer: sin esto desaparecería al cambiar de año.
+                if (year == LocalDate.now().getYear()) {
+                    for (CalRow r : calendarRows(altaApiClient.calendar(year - 1),
+                            altaApiClient.listFilings(year - 1, null, null))) {
+                        if (!r.done() && r.deadline() != null && r.deadline().getYear() == year) rows.add(r);
+                    }
+                }
+                rows.sort(java.util.Comparator.comparing(CalRow::done)
+                        .thenComparing(CalRow::deadline,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
+                return new TaxBundle(altaApiClient.listTaxModels(), filings, rows,
+                        altaApiClient.taxRegime(year));
             }
         };
         task.setOnSucceeded(ev -> ok.accept(task.getValue()));
@@ -76,7 +89,8 @@ public class TaxScreen extends ScreenBase {
     private record TaxBundle(
             java.util.List<com.benjagest.ui.model.TaxModelEntry> catalog,
             java.util.List<com.benjagest.ui.model.TaxFilingEntry> filings,
-            java.util.List<com.benjagest.ui.model.TaxDueDateEntry> calendar
+            java.util.List<CalRow> calendar,
+            String regime
     ) {}
 
     private VBox taxView(TaxBundle bundle) {
@@ -123,6 +137,8 @@ public class TaxScreen extends ScreenBase {
         Tab simTab = new Tab(t("tax.tab.simulator"), buildSimulatorTab());
         simTab.setGraphic(icon("fas-balance-scale"));
         tabs.getTabs().addAll(filingsTab, calendarTab, simTab);
+        tabs.getSelectionModel().select(selectedTab);
+        tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, b) -> selectedTab = b.intValue());
         VBox.setVgrow(tabs, Priority.ALWAYS);
 
         content.getChildren().addAll(header, tabs);
@@ -430,7 +446,7 @@ public class TaxScreen extends ScreenBase {
         taxFilingsTable.setOnMouseClicked(ev -> {
             if (ev.getClickCount() == 2) {
                 var sel = taxFilingsTable.getSelectionModel().getSelectedItem();
-                if (sel != null) showFilingEditor(sel, bundle.catalog());
+                if (sel != null) openFiling(sel, bundle.catalog());
             }
         });
 
@@ -439,7 +455,7 @@ public class TaxScreen extends ScreenBase {
         editBtn.setDisable(true);
         editBtn.setOnAction(ev -> {
             var sel = taxFilingsTable.getSelectionModel().getSelectedItem();
-            if (sel != null) showFilingEditor(sel, bundle.catalog());
+            if (sel != null) openFiling(sel, bundle.catalog());
         });
 
         Button deleteBtn = new Button(t("tax.filings.action.delete"));
@@ -616,58 +632,251 @@ public class TaxScreen extends ScreenBase {
     }
 
 
+    // ====================================================================
+    //  CAL-PAGO — calendario de modelos con acciones
+    // ====================================================================
+
+    private enum CalAction { PREPARE, CONTINUE, PAY, VIEW }
+
+    /** Un vencimiento con su declaración, si la tiene. */
+    record CalRow(com.benjagest.ui.model.TaxDueDateEntry due,
+                  com.benjagest.ui.model.TaxFilingEntry filing, LocalDate deadline) {
+
+        CalAction action() {
+            if (filing == null) return CalAction.PREPARE;
+            return switch (filing.status()) {
+                case "PAID" -> CalAction.VIEW;
+                case "PRESENTED" -> due.payable() && filing.totalAmount() != null
+                        && filing.totalAmount().signum() > 0 ? CalAction.PAY : CalAction.VIEW;
+                default -> CalAction.CONTINUE;
+            };
+        }
+
+        boolean done() { return action() == CalAction.VIEW; }
+
+        /** No se ofrece preparar un periodo al que le queda más de un mes para acabar. */
+        boolean available(LocalDate today) {
+            if (filing != null) return true;
+            LocalDate end = due.periodMonth() != null
+                    ? YearMonth.of(due.periodYear(), due.periodMonth()).atEndOfMonth()
+                    : YearMonth.of(due.periodYear(),
+                            due.periodQuarter() != null ? due.periodQuarter() * 3 : 12).atEndOfMonth();
+            return !end.isAfter(today.plusDays(31));
+        }
+    }
+
+    static java.util.List<CalRow> calendarRows(
+            java.util.List<com.benjagest.ui.model.TaxDueDateEntry> calendar,
+            java.util.List<com.benjagest.ui.model.TaxFilingEntry> filings) {
+        var out = new java.util.ArrayList<CalRow>();
+        for (var due : calendar) {
+            var filing = filings.stream()
+                    .filter(f -> !"CANCELLED".equals(f.status())
+                            && due.taxModelCode().equals(f.taxModelCode())
+                            && f.periodYear() == due.periodYear()
+                            && java.util.Objects.equals(f.periodQuarter(), due.periodQuarter())
+                            && java.util.Objects.equals(f.periodMonth(), due.periodMonth()))
+                    .findFirst().orElse(null);
+            out.add(new CalRow(due, filing, due.deadlineAt() == null || due.deadlineAt().isBlank()
+                    ? null : LocalDate.parse(due.deadlineAt())));
+        }
+        return out;
+    }
+
     private Node buildCalendarTab(TaxBundle bundle) {
+        Label profile = new Label(t("tax.calendar.profile." + bundle.regime()));
+        profile.setWrapText(true);
+        profile.getStyleClass().add("settings-section-title");
         Label hint = new Label(t("tax.calendar.hint"));
         hint.setWrapText(true);
         hint.getStyleClass().add("settings-hint");
 
-        taxCalendarTable = new TableView<>();
-        taxCalendarTable.getStyleClass().add("data-table");
-        taxCalendarTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        taxCalendarTable.setPlaceholder(new Label(t("tax.calendar.placeholder.empty")));
+        TableView<CalRow> table = new TableView<>();
+        table.getStyleClass().add("data-table");
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        table.setPlaceholder(new Label(t("tax.calendar.placeholder.empty")));
 
-        TableColumn<com.benjagest.ui.model.TaxDueDateEntry, String> colDeadline =
-                new TableColumn<>(t("tax.calendar.col.deadline"));
-        colDeadline.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().deadlineAt()));
-        colDeadline.setPrefWidth(110);
-        colDeadline.setComparator(ISO_DATE_COMPARATOR);
-        TableColumn<com.benjagest.ui.model.TaxDueDateEntry, String> colModel =
-                new TableColumn<>(t("tax.calendar.col.model"));
-        colModel.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().taxModelCode()));
-        colModel.setPrefWidth(70);
-        TableColumn<com.benjagest.ui.model.TaxDueDateEntry, String> colName =
-                new TableColumn<>(t("tax.calendar.col.name"));
-        colName.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().taxModelName()));
-        TableColumn<com.benjagest.ui.model.TaxDueDateEntry, String> colPeriod =
-                new TableColumn<>(t("tax.calendar.col.period"));
-        colPeriod.setCellValueFactory(c -> new SimpleStringProperty(formatPeriod(
-                c.getValue().periodYear(), c.getValue().periodQuarter(), c.getValue().periodMonth())));
-        colPeriod.setPrefWidth(120);
-        TableColumn<com.benjagest.ui.model.TaxDueDateEntry, String> colState =
-                new TableColumn<>(t("tax.calendar.col.state"));
-        colState.setCellValueFactory(c -> new SimpleStringProperty(calendarFilingState(c.getValue(), bundle.filings())));
-        colState.setPrefWidth(120);
-        taxCalendarTable.getColumns().addAll(java.util.List.of(colDeadline, colModel, colName, colPeriod, colState));
+        LocalDate today = LocalDate.now();
+        var dateFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        TableColumn<CalRow, LocalDate> colDeadline = new TableColumn<>(t("tax.calendar.col.deadline"));
+        colDeadline.setCellValueFactory(c -> new SimpleObjectProperty<>(c.getValue().deadline()));
+        colDeadline.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(LocalDate d, boolean empty) {
+                super.updateItem(d, empty);
+                setText(empty || d == null ? null : dateFmt.format(d));
+            }
+        });
+        TableColumn<CalRow, CalRow> colDays = new TableColumn<>(t("tax.calendar.col.days"));
+        colDays.setCellValueFactory(c -> new SimpleObjectProperty<>(c.getValue()));
+        colDays.setSortable(false);
+        colDays.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(CalRow r, boolean empty) {
+                super.updateItem(r, empty);
+                setStyle("");
+                if (empty || r == null || r.done() || r.deadline() == null) { setText(null); return; }
+                long days = java.time.temporal.ChronoUnit.DAYS.between(today, r.deadline());
+                setText(daysText(days));
+                if (days < 0) setStyle("-fx-text-fill: #b00020; -fx-font-weight: bold;");
+                else if (days <= 7) setStyle("-fx-font-weight: bold;");
+            }
+        });
+        TableColumn<CalRow, String> colModel = new TableColumn<>(t("tax.calendar.col.model"));
+        colModel.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().due().taxModelCode()));
+        TableColumn<CalRow, String> colName = new TableColumn<>(t("tax.calendar.col.name"));
+        colName.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().due().taxModelName()));
+        TableColumn<CalRow, String> colPeriod = new TableColumn<>(t("tax.calendar.col.period"));
+        colPeriod.setCellValueFactory(c -> new SimpleStringProperty(formatPeriod(c.getValue().due().periodYear(),
+                c.getValue().due().periodQuarter(), c.getValue().due().periodMonth())));
+        TableColumn<CalRow, String> colState = new TableColumn<>(t("tax.calendar.col.state"));
+        colState.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().filing() == null
+                ? t("tax.calendar.state.pending") : t("tax.status." + c.getValue().filing().status())));
+        TableColumn<CalRow, CalRow> colAction = new TableColumn<>(t("tax.calendar.col.action"));
+        colAction.setCellValueFactory(c -> new SimpleObjectProperty<>(c.getValue()));
+        colAction.setSortable(false);
+        colAction.setCellFactory(c -> new TableCell<>() {
+            @Override protected void updateItem(CalRow r, boolean empty) {
+                super.updateItem(r, empty);
+                if (empty || r == null || !r.available(today)) { setGraphic(null); return; }
+                Button b = new Button(t("tax.calendar.action." + r.action()));
+                b.setMinWidth(Region.USE_PREF_SIZE);
+                b.setStyle("-fx-padding: 3 12 3 12;");
+                if (r.action() != CalAction.VIEW) b.getStyleClass().add("button-primary");
+                b.setOnAction(e -> runCalendarAction(r, bundle.catalog()));
+                setGraphic(b);
+            }
+        });
+        colDeadline.setPrefWidth(95); colDays.setPrefWidth(150); colModel.setPrefWidth(65);
+        colName.setPrefWidth(290); colPeriod.setPrefWidth(85); colState.setPrefWidth(95);
+        colAction.setPrefWidth(150); colAction.setMinWidth(140);
+        table.getColumns().addAll(java.util.List.of(
+                colDeadline, colDays, colModel, colName, colPeriod, colState, colAction));
+        table.setRowFactory(tv -> {
+            TableRow<CalRow> row = new TableRow<>();
+            row.setOnMouseClicked(ev -> {
+                if (ev.getClickCount() == 2 && !row.isEmpty() && row.getItem().available(today)) {
+                    runCalendarAction(row.getItem(), bundle.catalog());
+                }
+            });
+            return row;
+        });
 
-        // Ordenar por fecha ascendente para que arriba salgan los más próximos
-        var sorted = new java.util.ArrayList<>(bundle.calendar());
-        sorted.sort(java.util.Comparator.comparing(com.benjagest.ui.model.TaxDueDateEntry::deadlineAt));
-        taxCalendarTable.setItems(FXCollections.observableArrayList(sorted));
+        CheckBox all = new CheckBox(t("tax.calendar.show_all"));
+        all.setSelected(showAllModels);
+        Runnable fill = () -> table.setItems(FXCollections.observableArrayList(bundle.calendar().stream()
+                .filter(r -> showAllModels || r.due().applies()).toList()));
+        all.selectedProperty().addListener((o, a, b) -> { showAllModels = b; fill.run(); });
+        fill.run();
 
-        VBox.setVgrow(taxCalendarTable, Priority.ALWAYS);
-        return screenScroll(new VBox(8, hint, taxCalendarTable));
+        VBox.setVgrow(table, Priority.ALWAYS);
+        return screenScroll(new VBox(8, profile, hint, all, table));
     }
 
-    private String calendarFilingState(com.benjagest.ui.model.TaxDueDateEntry due,
-                                        java.util.List<com.benjagest.ui.model.TaxFilingEntry> filings) {
-        for (var f : filings) {
-            if (!due.taxModelCode().equals(f.taxModelCode())) continue;
-            if (f.periodYear() != due.periodYear()) continue;
-            if (!java.util.Objects.equals(f.periodQuarter(), due.periodQuarter())) continue;
-            if (!java.util.Objects.equals(f.periodMonth(), due.periodMonth())) continue;
-            return t("tax.status." + f.status());
+    private String daysText(long days) {
+        if (days == 0) return t("tax.calendar.days.today");
+        String key = days > 0 ? "left" : "late";
+        return t("tax.calendar.days." + key + (Math.abs(days) == 1 ? "_one" : ""))
+                .replace("{n}", String.valueOf(Math.abs(days)));
+    }
+
+    private void runCalendarAction(CalRow r, java.util.List<com.benjagest.ui.model.TaxModelEntry> catalog) {
+        switch (r.action()) {
+            case PREPARE -> createAndOpen(r.due().taxModelCode(), r.due().periodYear(),
+                    r.due().periodQuarter(), r.due().periodMonth(), catalog);
+            case PAY -> showPayDialog(r.filing());
+            default -> openFiling(r.filing(), catalog);
         }
-        return t("tax.calendar.state.pending");
+    }
+
+    private void createAndOpen(String model, int y, Integer quarter, Integer month,
+                               java.util.List<com.benjagest.ui.model.TaxModelEntry> catalog) {
+        Task<com.benjagest.ui.model.TaxFilingEntry> task = new Task<>() {
+            @Override protected com.benjagest.ui.model.TaxFilingEntry call() throws Exception {
+                return altaApiClient.createFiling(model, y, quarter, month, "DRAFT", "{}", null, null, null);
+            }
+        };
+        task.setOnSucceeded(ev -> {
+            onReload.run(); // ya existe como borrador, aunque luego se cancele la ventana
+            openFiling(task.getValue(), catalog);
+        });
+        task.setOnFailed(ev -> showError(t("tax.new.fail.title"), t("tax.new.fail.body")));
+        start(task, "tax-filing-create");
+    }
+
+    /**
+     * Abre la declaración con sus casillas guardadas. Un borrador de los modelos que
+     * se calculan solos se rellena otra vez desde los libros, como siempre; el resto
+     * (presentadas, revisadas y modelos sin cálculo) tiene que enseñar lo guardado.
+     */
+    private void openFiling(com.benjagest.ui.model.TaxFilingEntry f,
+                            java.util.List<com.benjagest.ui.model.TaxModelEntry> catalog) {
+        boolean calculated = java.util.Set.of("303", "130", "347", "349", "390", "190", "111")
+                .contains(f.taxModelCode());
+        if ("DRAFT".equals(f.status()) && calculated) {
+            showFilingEditor(f, catalog);
+            return;
+        }
+        Task<String> task = new Task<>() {
+            @Override protected String call() throws Exception { return altaApiClient.filingData(f.id()); }
+        };
+        task.setOnSucceeded(ev -> showFilingEditor(new com.benjagest.ui.model.TaxFilingEntry(
+                f.id(), f.taxModelCode(), f.periodYear(), f.periodQuarter(), f.periodMonth(), f.status(),
+                f.totalAmount(), f.deadlineAt(), f.presentedAt(), f.csvAeat(), f.notes(), task.getValue()),
+                catalog));
+        task.setOnFailed(ev -> showError(t("tax.load_failed"),
+                task.getException() == null ? "" : task.getException().getMessage()));
+        start(task, "tax-filing-open");
+    }
+
+    private void showPayDialog(com.benjagest.ui.model.TaxFilingEntry f) {
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(t("tax.pay.title"));
+        ButtonType ok = new ButtonType(t("tax.calendar.action.PAY"), ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(ok, ButtonType.CANCEL);
+
+        DatePicker date = new DatePicker(LocalDate.now());
+        EditableCells.installFlexibleConverter(date);
+        Label amount = label(money(f.totalAmount()), "settings-section-title");
+        Label hint = new Label(t("tax.pay.hint"));
+        hint.setWrapText(true);
+        hint.getStyleClass().add("settings-hint");
+        GridPane grid = new GridPane();
+        grid.setHgap(10); grid.setVgap(10); grid.setPadding(new Insets(12));
+        grid.add(new Label(t("tax.pay.model")), 0, 0);
+        grid.add(new Label(f.taxModelCode() + " · " + formatPeriod(f)), 1, 0);
+        grid.add(new Label(t("tax.pay.amount")), 0, 1); grid.add(amount, 1, 1);
+        grid.add(new Label(t("tax.pay.date")), 0, 2); grid.add(date, 1, 2);
+        grid.add(hint, 0, 3, 2, 1);
+        grid.setPrefWidth(460);
+        // Ventana pequeña: sin el scroll de los editores, que la estira.
+        com.benjagest.ui.layout.ResponsiveLayout.installDialog(dialog, grid, false);
+        dialog.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
+
+        dialog.showAndWait().ifPresent(bt -> {
+            if (bt != ok) return;
+            // Una fecha tecleada sin pulsar Intro no llega al valor del selector.
+            LocalDate paid;
+            try { paid = date.getConverter().fromString(date.getEditor().getText()); }
+            catch (Exception ex) { paid = null; }
+            if (paid == null || paid.isAfter(LocalDate.now())) {
+                showError(t("tax.pay.title"), t("tax.pay.bad_date"));
+                return;
+            }
+            final LocalDate when = paid;
+            Task<Boolean> task = new Task<>() {
+                @Override protected Boolean call() throws Exception {
+                    return altaApiClient.payFiling(f.id(), when);
+                }
+            };
+            task.setOnSucceeded(ev -> {
+                RefreshBus.emit(RefreshBus.TOPIC_AEAT_MODELS, RefreshBus.TOPIC_JOURNAL);
+                onReload.run();
+                showInfo(t("tax.pay.done"), t(task.getValue() ? "tax.pay.with_entry" : "tax.pay.without_entry")
+                        .replace("{d}", java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy").format(when)));
+            });
+            task.setOnFailed(ev -> showError(t("tax.pay.fail"),
+                    task.getException() == null ? "" : task.getException().getMessage()));
+            start(task, "tax-filing-pay");
+        });
     }
 
     private String formatPeriod(com.benjagest.ui.model.TaxFilingEntry f) {
@@ -774,23 +983,7 @@ public class TaxScreen extends ScreenBase {
             String pv = periodCombo.getValue();
             if (pv != null && pv.startsWith("T")) quarter = Integer.parseInt(pv.substring(1));
             else if (pv != null && pv.startsWith("M")) month = Integer.parseInt(pv.substring(1));
-            // Crear stub vacio y abrir editor especifico
-            com.benjagest.ui.model.TaxFilingEntry stub = new com.benjagest.ui.model.TaxFilingEntry(
-                    null, model.code(), yearCombo.getValue(), quarter, month,
-                    "DRAFT", null, null, null, null, null, "{}");
-            Task<com.benjagest.ui.model.TaxFilingEntry> task = new Task<>() {
-                @Override
-                protected com.benjagest.ui.model.TaxFilingEntry call() throws Exception {
-                    return altaApiClient.createFiling(model.code(), yearCombo.getValue(), stub.periodQuarter(),
-                            stub.periodMonth(), "DRAFT", "{}", null, null, null);
-                }
-            };
-            task.setOnSucceeded(ev -> {
-                var created = task.getValue();
-                showFilingEditor(created, catalog);
-            });
-            task.setOnFailed(ev -> showError(t("tax.new.fail.title"), t("tax.new.fail.body")));
-            start(task, "tax-filing-create");
+            createAndOpen(model.code(), yearCombo.getValue(), quarter, month, catalog);
         });
     }
 
@@ -1558,7 +1751,10 @@ public class TaxScreen extends ScreenBase {
         recalcBtn.setOnAction(e -> {
             Task<java.util.List<com.benjagest.ui.model.Aeat347Row>> tk = new Task<>() {
                 @Override protected java.util.List<com.benjagest.ui.model.Aeat347Row> call() throws Exception {
-                    return altaApiClient.preview349(existing.periodYear());
+                    Integer q = existing.periodQuarter(), m = existing.periodMonth();
+                    return altaApiClient.preview349(existing.periodYear(),
+                            m != null ? m : q != null ? q * 3 - 2 : 1,
+                            m != null ? m : q != null ? q * 3 : 12);
                 }
             };
             tk.setOnSucceeded(ev -> { rows.setAll(tk.getValue()); recompute.run(); });
@@ -1930,6 +2126,10 @@ public class TaxScreen extends ScreenBase {
         return v.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + " €";
     }
 
+    /** Los mismos que TaxModelRules.isPayable en el servidor. */
+    private static final java.util.Set<String> PAYABLE_MODELS = java.util.Set.of(
+            "303", "130", "131", "111", "115", "123", "200", "202", "100");
+
     private void saveFiling(com.benjagest.ui.model.TaxFilingEntry existing, String status,
                              String dataJson, java.math.BigDecimal total, String csv, String notes,
                              java.util.List<com.benjagest.ui.model.TaxModelEntry> catalog) {
@@ -1945,17 +2145,30 @@ public class TaxScreen extends ScreenBase {
         boolean frozen = "PRESENTED".equals(existing.status()) || "PAID".equals(existing.status());
         final String dataToSend = frozen ? null : dataJson;
         final java.math.BigDecimal totalToSend = frozen ? null : total;
+        // CAL-PAGO — Marcar "Pagado" desde aquí también pide la fecha: se guarda como
+        // presentada y el pago lo registra su ventana. Si no, el asiento saldría con
+        // la fecha de hoy.
+        java.math.BigDecimal toPay = frozen ? existing.totalAmount() : total;
+        final boolean askPayment = "PAID".equals(status) && !"PAID".equals(existing.status())
+                && PAYABLE_MODELS.contains(existing.taxModelCode())
+                && toPay != null && toPay.signum() > 0;
+        final String statusToSend = askPayment ? "PRESENTED" : status;
         Task<com.benjagest.ui.model.TaxFilingEntry> task = new Task<>() {
             @Override
             protected com.benjagest.ui.model.TaxFilingEntry call() throws Exception {
                 return altaApiClient.updateFiling(existing.id(), existing.taxModelCode(),
                         existing.periodYear(), existing.periodQuarter(), existing.periodMonth(),
-                        status, dataToSend, totalToSend,
+                        statusToSend, dataToSend, totalToSend,
                         blankToNullOrSelf(csv),
                         blankToNullOrSelf(notes));
             }
         };
-        task.setOnSucceeded(ev -> onReload.run());
+        task.setOnSucceeded(ev -> {
+            // Presentar o pagar crea asientos: el Diario tiene que verlos.
+            RefreshBus.emit(RefreshBus.TOPIC_AEAT_MODELS, RefreshBus.TOPIC_JOURNAL);
+            onReload.run();
+            if (askPayment) showPayDialog(task.getValue());
+        });
         task.setOnFailed(ev -> showError(t("tax.editor.fail.title"), t("tax.editor.fail.body")));
         start(task, "tax-filing-save");
     }
