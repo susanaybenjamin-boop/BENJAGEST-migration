@@ -79,6 +79,10 @@ public class TaxFilingService {
     }
 
     public List<FilingView> list(Integer year, String status, String modelCode) {
+        return list(tenantContext.getCurrentCompanyId(), year, status, modelCode);
+    }
+
+    private List<FilingView> list(String companyId, Integer year, String status, String modelCode) {
         StringBuilder sql = new StringBuilder("""
                 SELECT id, tax_model_code, period_year, period_quarter, period_month,
                        status, total_amount, deadline_at, presented_at, presented_by,
@@ -87,7 +91,7 @@ public class TaxFilingService {
                  WHERE company_id = ?
                 """);
         List<Object> args = new java.util.ArrayList<>();
-        args.add(tenantContext.getCurrentCompanyId());
+        args.add(companyId);
         if (year != null) { sql.append(" AND period_year = ?"); args.add(year); }
         if (StringUtils.hasText(status)) { sql.append(" AND status = ?"); args.add(status); }
         if (StringUtils.hasText(modelCode)) { sql.append(" AND tax_model_code = ?"); args.add(modelCode); }
@@ -281,8 +285,13 @@ public class TaxFilingService {
      * que ya tiene declaración nunca se oculta, aunque por tipo no tocara.
      */
     public List<DueDate> calendar(int year) {
-        TaxModelRules.Profile profile = profile(year);
-        List<FilingView> filings = list(year, null, null);
+        return calendar(tenantContext.getCurrentCompanyId(), year);
+    }
+
+    /** El de una empresa concreta: los avisos de la asesoría recorren su cartera. */
+    public List<DueDate> calendar(String companyId, int year) {
+        TaxModelRules.Profile profile = profile(companyId, year);
+        List<FilingView> filings = list(companyId, year, null, null);
         List<DueDate> out = new java.util.ArrayList<>();
         for (TaxModelCatalog m : listCatalog()) {
             boolean applies = TaxModelRules.applies(m.code(), profile);
@@ -322,13 +331,14 @@ public class TaxFilingService {
 
     private DueDate due(TaxModelCatalog m, int year, Integer quarter, Integer month,
                          boolean applies, List<FilingView> filings) {
-        DueDate d = new DueDate(m.code(), m.name(), year, quarter, month,
-                computeDeadline(m.code(), year, quarter, month), applies,
-                TaxModelRules.isPayable(m.code()));
-        boolean hasFiling = filings.stream()
-                .anyMatch(f -> !"CANCELLED".equals(f.status()) && matches(d, f));
-        return applies || !hasFiling ? d : new DueDate(d.taxModelCode(), d.taxModelName(), year,
-                quarter, month, d.deadlineAt(), true, d.payable());
+        String status = filings.stream()
+                .filter(f -> !"CANCELLED".equals(f.status()) && m.code().equals(f.taxModelCode())
+                        && java.util.Objects.equals(quarter, f.periodQuarter())
+                        && java.util.Objects.equals(month, f.periodMonth()))
+                .map(FilingView::status).findFirst().orElse(null);
+        return new DueDate(m.code(), m.name(), year, quarter, month,
+                computeDeadline(m.code(), year, quarter, month), applies || status != null,
+                TaxModelRules.isPayable(m.code()), status);
     }
 
     private static boolean matches(DueDate d, FilingView f) {
@@ -339,7 +349,10 @@ public class TaxFilingService {
 
     /** Tipo de empresa y actividad del año, para saber qué modelos le tocan. */
     public TaxModelRules.Profile profile(int year) {
-        String companyId = tenantContext.getCurrentCompanyId();
+        return profile(tenantContext.getCurrentCompanyId(), year);
+    }
+
+    private TaxModelRules.Profile profile(String companyId, int year) {
         String period = jdbcTemplate.query(
                 "SELECT fiscal_period FROM client_advisory_config WHERE company_id = ?",
                 rs -> rs.next() ? rs.getString("fiscal_period") : null, companyId);
@@ -506,7 +519,9 @@ public class TaxFilingService {
     public record DueDate(
             String taxModelCode, String taxModelName, int periodYear,
             Integer periodQuarter, Integer periodMonth, LocalDate deadlineAt,
-            boolean applies, boolean payable
+            boolean applies, boolean payable,
+            /** Estado de su declaración, o null si no se ha empezado. */
+            String filingStatus
     ) {}
 
     public record FilingData(String id, String data) {}
