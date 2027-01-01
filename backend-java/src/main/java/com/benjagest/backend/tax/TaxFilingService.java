@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Month;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -291,6 +292,7 @@ public class TaxFilingService {
     /** El de una empresa concreta: los avisos de la asesoría recorren su cartera. */
     public List<DueDate> calendar(String companyId, int year) {
         TaxModelRules.Profile profile = profile(companyId, year);
+        Activity act = activity(companyId, year);
         List<FilingView> filings = list(companyId, year, null, null);
         List<DueDate> out = new java.util.ArrayList<>();
         for (TaxModelCatalog m : listCatalog()) {
@@ -305,10 +307,14 @@ public class TaxFilingService {
             }
             switch (periodicity) {
                 case "QUARTERLY" -> {
-                    for (int q = 1; q <= 4; q++) out.add(due(m, year, q, null, applies, filings));
+                    for (int q = 1; q <= 4; q++) {
+                        out.add(due(m, year, q, null, applies && act.in(m.code(), q, null), filings));
+                    }
                 }
                 case "MONTHLY" -> {
-                    for (int mm = 1; mm <= 12; mm++) out.add(due(m, year, null, mm, applies, filings));
+                    for (int mm = 1; mm <= 12; mm++) {
+                        out.add(due(m, year, null, mm, applies && act.in(m.code(), null, mm), filings));
+                    }
                 }
                 case "ANNUAL" -> out.add(due(m, year, null, null, applies, filings));
                 case "BIANNUAL" -> {
@@ -356,40 +362,75 @@ public class TaxFilingService {
         String period = jdbcTemplate.query(
                 "SELECT fiscal_period FROM client_advisory_config WHERE company_id = ?",
                 rs -> rs.next() ? rs.getString("fiscal_period") : null, companyId);
-        boolean payroll = exists("""
-                SELECT EXISTS (SELECT 1 FROM employees WHERE company_id = ? AND active = TRUE)
-                    OR EXISTS (SELECT 1 FROM payslips WHERE company_id = ? AND period_year = ?
-                                  AND status <> 'CANCELLED')
-                """, companyId, companyId, year);
+        Activity act = activity(companyId, year);
+        return new TaxModelRules.Profile(taxRegimes.resolve(companyId),
+                "MONTHLY".equalsIgnoreCase(period), !act.withheld().isEmpty(),
+                !act.rent().isEmpty(), !act.intracom().isEmpty());
+    }
+
+    /** Meses (1-12) del año con algo que declarar en el 111, el 115 y el 349. */
+    private record Activity(Set<Integer> withheld, Set<Integer> rent, Set<Integer> intracom) {
+
+        /** 111, 115 y 349 solo se presentan los periodos en que hubo algo. */
+        boolean in(String model, Integer quarter, Integer month) {
+            Set<Integer> months = switch (model) {
+                case "111" -> withheld;
+                case "115" -> rent;
+                case "349" -> intracom;
+                default -> null;
+            };
+            return months == null || months.stream().anyMatch(m ->
+                    month != null ? m.equals(month) : quarter == null || (m + 2) / 3 == quarter);
+        }
+    }
+
+    private Activity activity(String companyId, int year) {
+        // Una ficha de empleado sin contrato (la del dueño, para entrar con PIN) no
+        // obliga a nada: cuentan las nóminas y los contratos en vigor en cada mes.
+        Set<Integer> withheld = months("""
+                SELECT DISTINCT period_month FROM payslips
+                 WHERE company_id = ? AND period_year = ? AND status <> 'CANCELLED'
+                """, companyId, year);
+        jdbcTemplate.query("""
+                SELECT c.start_date, c.end_date
+                  FROM employment_contracts c JOIN employees e ON e.id = c.employee_id
+                 WHERE c.company_id = ? AND c.status = 'ACTIVE' AND e.active = TRUE
+                   AND c.start_date <= ? AND (c.end_date IS NULL OR c.end_date >= ?)
+                """, rs -> {
+                    LocalDate from = rs.getDate("start_date").toLocalDate();
+                    java.sql.Date to = rs.getDate("end_date");
+                    int first = from.getYear() < year ? 1 : from.getMonthValue();
+                    int last = to == null || to.toLocalDate().getYear() > year
+                            ? 12 : to.toLocalDate().getMonthValue();
+                    for (int m = first; m <= last; m++) withheld.add(m);
+                }, companyId, LocalDate.of(year, 12, 31), LocalDate.of(year, 1, 1));
         // Igual que el 111: la retención de una compra es su abono a la 4751. Si el
         // gasto es un alquiler (621), va al 115 y no al 111.
         String retained = """
-                SELECT EXISTS (
-                    SELECT 1 FROM journal_entries je
-                      JOIN journal_entry_lines l ON l.journal_entry_id = je.id AND l.credit > 0
-                      JOIN accounting_accounts a ON a.id = l.account_id AND a.code LIKE '4751%%'
-                     WHERE je.company_id = ? AND YEAR(je.entry_date) = ?
-                       AND je.status = 'POSTED' AND je.source_type = 'PURCHASE_INVOICE'
-                       AND %s EXISTS (
-                           SELECT 1 FROM journal_entry_lines r
-                             JOIN accounting_accounts ra ON ra.id = r.account_id AND ra.code LIKE '621%%'
-                            WHERE r.journal_entry_id = je.id AND r.debit > 0))
+                SELECT DISTINCT MONTH(je.entry_date) FROM journal_entries je
+                  JOIN journal_entry_lines l ON l.journal_entry_id = je.id AND l.credit > 0
+                  JOIN accounting_accounts a ON a.id = l.account_id AND a.code LIKE '4751%%'
+                 WHERE je.company_id = ? AND YEAR(je.entry_date) = ?
+                   AND je.status = 'POSTED' AND je.source_type = 'PURCHASE_INVOICE'
+                   AND %s EXISTS (
+                       SELECT 1 FROM journal_entry_lines r
+                         JOIN accounting_accounts ra ON ra.id = r.account_id AND ra.code LIKE '621%%'
+                        WHERE r.journal_entry_id = je.id AND r.debit > 0)
                 """;
-        boolean rent = exists(retained.formatted(""), companyId, year);
-        boolean professionals = exists(retained.formatted("NOT"), companyId, year);
-        boolean intracom = exists("""
-                SELECT EXISTS (SELECT 1 FROM purchase_invoices WHERE company_id = ?
-                                  AND YEAR(invoice_date) = ? AND operation_type = 'INTRACOM')
-                    OR EXISTS (SELECT 1 FROM sales_invoices WHERE company_id = ?
-                                  AND YEAR(invoice_date) = ? AND operation_type = 'INTRACOM')
+        withheld.addAll(months(retained.formatted("NOT"), companyId, year));
+        Set<Integer> rent = months(retained.formatted(""), companyId, year);
+        Set<Integer> intracom = months("""
+                SELECT MONTH(invoice_date) FROM purchase_invoices WHERE company_id = ?
+                   AND YEAR(invoice_date) = ? AND operation_type = 'INTRACOM'
+                UNION
+                SELECT MONTH(invoice_date) FROM sales_invoices WHERE company_id = ?
+                   AND YEAR(invoice_date) = ? AND operation_type = 'INTRACOM'
                 """, companyId, year, companyId, year);
-        return new TaxModelRules.Profile(taxRegimes.resolve(companyId),
-                "MONTHLY".equalsIgnoreCase(period), payroll || professionals, rent, intracom);
+        return new Activity(withheld, rent, intracom);
     }
 
-    private boolean exists(String sql, Object... args) {
-        Integer v = jdbcTemplate.queryForObject(sql, Integer.class, args);
-        return v != null && v > 0;
+    private Set<Integer> months(String sql, Object... args) {
+        return new java.util.TreeSet<>(jdbcTemplate.queryForList(sql, Integer.class, args));
     }
 
     /**
