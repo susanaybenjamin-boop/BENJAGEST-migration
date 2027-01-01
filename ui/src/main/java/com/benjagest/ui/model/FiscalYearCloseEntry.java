@@ -16,5 +16,6 @@ public record FiscalYearCloseEntry(
         BigDecimal accumulatedLossesAllocation,
         String closedAt,
         String reopenedAt,
-        String notes
+        String notes,
+        boolean corporateTax
 ) {}

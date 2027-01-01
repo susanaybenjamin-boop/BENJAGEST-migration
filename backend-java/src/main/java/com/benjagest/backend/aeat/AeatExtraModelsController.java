@@ -51,8 +51,10 @@ public class AeatExtraModelsController {
 
     // -- 349 (recapitulativa de operaciones intracomunitarias) --
     @GetMapping("/349/{year}/preview")
-    public AeatExtraModelsService.Model349View preview349(@PathVariable("year") int year) {
-        return service.generate349(year, false);
+    public AeatExtraModelsService.Model349View preview349(@PathVariable("year") int year,
+            @RequestParam(value = "from", defaultValue = "1") int fromMonth,
+            @RequestParam(value = "to", defaultValue = "12") int toMonth) {
+        return service.generate349(year, fromMonth, toMonth, false);
     }
 
     @PostMapping("/349/{year}/generate")

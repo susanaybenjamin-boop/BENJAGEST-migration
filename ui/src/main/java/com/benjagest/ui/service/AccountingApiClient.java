@@ -925,7 +925,8 @@ public class AccountingApiClient {
                 decField(obj, "accumulatedLossesAllocation"),
                 strField(obj, "closedAt"),
                 strField(obj, "reopenedAt"),
-                strField(obj, "notes"));
+                strField(obj, "notes"),
+                boolField(obj, "corporateTax"));
     }
 
     // ====================================================================

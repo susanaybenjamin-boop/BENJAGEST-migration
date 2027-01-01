@@ -201,6 +201,7 @@ public class TaxSimulationService {
         List<String> warnings = new ArrayList<>();
         if (regime == TaxRegimeResolver.Regime.MODULOS) warnings.add("sim.warn.modulos");
         if (regime == TaxRegimeResolver.Regime.SOCIEDAD) warnings.add("sim.warn.sociedad");
+        if (regime == TaxRegimeResolver.Regime.ATRIBUCION) warnings.add("sim.warn.atribucion");
         if (regime == TaxRegimeResolver.Regime.DESCONOCIDO) warnings.add("sim.warn.regimen");
         if (reduceIrpf && ceiling.signum() == 0) warnings.add("sim.warn.sin_margen");
         if (reduceIrpf && extraIrpfExpense.compareTo(ceiling) > 0) warnings.add("sim.warn.perdidas");

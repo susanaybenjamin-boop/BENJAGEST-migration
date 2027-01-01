@@ -145,6 +145,7 @@ public final class Dialogs {
             alert.setTitle("BENJAGEST");
             alert.setHeaderText(title);
             own(alert); // DOBLE-PANTALLA: aparece sobre la app, no en el primario
+            showFullText(alert);
             alert.showAndWait();
         });
     }
@@ -154,7 +155,13 @@ public final class Dialogs {
         Alert a = new Alert(Alert.AlertType.INFORMATION, body);
         a.setHeaderText(title);
         own(a); // DOBLE-PANTALLA
+        showFullText(a);
         a.showAndWait();
+    }
+
+    /** Sin altura mínima, JavaFX corta los textos de más de una línea con "...". */
+    private static void showFullText(Alert a) {
+        a.getDialogPane().setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
     }
 
     /**
