@@ -154,8 +154,18 @@ public class FiscalYearCloseService {
         BigDecimal divs = req.dividendsAllocation() == null ? BigDecimal.ZERO : req.dividendsAllocation();
         BigDecimal losses = req.accumulatedLossesAllocation() == null ? BigDecimal.ZERO : req.accumulatedLossesAllocation();
         BigDecimal after = current.resultAfterTax() == null ? BigDecimal.ZERO : current.resultAfterTax();
+        // Reparto a reservas o dividendos solo tiene sentido si paga Sociedades:
+        // el resultado de un autónomo es suyo, no hay nada que repartir.
+        boolean corporate = paysCorporateTax();
+        if (!corporate) {
+            reserves = divs = losses = BigDecimal.ZERO;
+            jdbcTemplate.update("""
+                    UPDATE fiscal_year_closes SET tax_amount = 0, result_after_tax = result_amount
+                     WHERE company_id = ? AND period_year = ?
+                    """, tenantContext.getCurrentCompanyId(), year);
+        }
         BigDecimal totalAlloc = reserves.add(divs).add(losses);
-        if (after.subtract(totalAlloc).abs().compareTo(new BigDecimal("0.01")) > 0) {
+        if (corporate && after.subtract(totalAlloc).abs().compareTo(new BigDecimal("0.01")) > 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La suma de aplicaciones (" + totalAlloc + ") debe coincidir con el resultado tras IS ("
                             + after + ")");
@@ -309,14 +319,18 @@ public class FiscalYearCloseService {
                             + "WHERE company_id = ? AND period_year = ?", year));
         }
         BigDecimal result = income.subtract(expenses);
-        // El Impuesto de Sociedades (25% general) no existe para un autónomo.
-        var regime = taxRegimes.resolve(tenantContext.getCurrentCompanyId());
-        boolean is = regime == com.benjagest.backend.aeat.TaxRegimeResolver.Regime.SOCIEDAD
-                || regime == com.benjagest.backend.aeat.TaxRegimeResolver.Regime.DESCONOCIDO;
-        BigDecimal tax = is && result.signum() > 0
+        BigDecimal tax = paysCorporateTax() && result.signum() > 0
                 ? result.multiply(new BigDecimal("0.25")).setScale(2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO;
         return new Figures(income, expenses, result, tax);
+    }
+
+    /** El Impuesto de Sociedades (25% general) no existe para un autónomo ni para una
+     *  comunidad de bienes. Con la ficha vacía se supone que sí. */
+    private boolean paysCorporateTax() {
+        var regime = taxRegimes.resolve(tenantContext.getCurrentCompanyId());
+        return regime == com.benjagest.backend.aeat.TaxRegimeResolver.Regime.SOCIEDAD
+                || regime == com.benjagest.backend.aeat.TaxRegimeResolver.Regime.DESCONOCIDO;
     }
 
     private BigDecimal sum(String sql, int year) {
@@ -346,7 +360,8 @@ public class FiscalYearCloseService {
                 rs.getString("reopened_by"),
                 rs.getString("notes"),
                 ca == null ? null : ca.toInstant(),
-                ua == null ? null : ua.toInstant()
+                ua == null ? null : ua.toInstant(),
+                paysCorporateTax()
         );
     }
 
@@ -360,7 +375,8 @@ public class FiscalYearCloseService {
             BigDecimal accumulatedLossesAllocation,
             Instant closedAt, String closedBy,
             Instant reopenedAt, String reopenedBy,
-            String notes, Instant createdAt, Instant updatedAt
+            String notes, Instant createdAt, Instant updatedAt,
+            boolean corporateTax
     ) {}
 
     public record CloseRequest(

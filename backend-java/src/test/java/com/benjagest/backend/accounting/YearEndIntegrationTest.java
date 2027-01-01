@@ -135,6 +135,25 @@ class YearEndIntegrationTest {
     }
 
     @Test
+    void unAutonomoCierraSinRepartirElResultado() {
+        seedYear();
+        assertEquals(false, closes.precalculate(Y).corporateTax());
+        var v = closes.close(Y, new FiscalYearCloseService.CloseRequest(null, null, null, null));
+        assertEquals("CLOSED", v.status());
+        eq("750", v.resultAfterTax());
+        eq("0", v.reservesAllocation());
+    }
+
+    @Test
+    void unaSociedadTieneQueRepartirlo() {
+        seedYear();
+        when(regimes.resolve(any())).thenReturn(TaxRegimeResolver.Regime.SOCIEDAD);
+        assertEquals(true, closes.precalculate(Y).corporateTax());
+        assertThrows(ResponseStatusException.class, () -> closes.close(Y,
+                new FiscalYearCloseService.CloseRequest(null, null, null, null)));
+    }
+
+    @Test
     void cierreRegularizaCierraYAbre() {
         seedYear();
         close("750");

@@ -2005,15 +2005,22 @@ public class AccountingScreen {
 
         closesTable = new TableView<>();
         closesTable.setPlaceholder(new Label(tt.apply("accounting.yc.empty")));
+        // Solo para quien paga Impuesto de Sociedades (ver loadYearCloses).
+        TableColumn<FiscalYearCloseEntry, String> taxCol =
+                colMoney(tt.apply("accounting.yc.col.tax"), FiscalYearCloseEntry::taxAmount, 110);
+        TableColumn<FiscalYearCloseEntry, String> afterTaxCol =
+                colMoney(tt.apply("accounting.yc.col.after_tax"), FiscalYearCloseEntry::resultAfterTax, 120);
+        taxCol.setVisible(false);
+        afterTaxCol.setVisible(false);
+        corporateOnlyColumns = List.of(taxCol, afterTaxCol);
         closesTable.getColumns().addAll(List.of(
                 col(tt.apply("accounting.yc.col.year"), c -> String.valueOf(c.periodYear()), 80),
                 col(tt.apply("accounting.yc.col.status"), c -> tt.apply("accounting.yc.status." + c.status()), 120),
                 colMoney(tt.apply("accounting.yc.col.income"), FiscalYearCloseEntry::incomeTotal, 120),
                 colMoney(tt.apply("accounting.yc.col.expense"), FiscalYearCloseEntry::expenseTotal, 120),
                 colMoney(tt.apply("accounting.yc.col.result"), FiscalYearCloseEntry::resultAmount, 120),
-                colMoney(tt.apply("accounting.yc.col.tax"), FiscalYearCloseEntry::taxAmount, 110),
-                colMoney(tt.apply("accounting.yc.col.after_tax"), FiscalYearCloseEntry::resultAfterTax, 120),
-                col(tt.apply("accounting.yc.col.closed_at"), c -> c.closedAt() == null ? "" : c.closedAt(), 160)
+                taxCol, afterTaxCol,
+                col(tt.apply("accounting.yc.col.closed_at"), c -> localDate(c.closedAt()), 160)
         ));
         closesTable.getSelectionModel().selectedItemProperty().addListener(
                 (o, a, b) -> renderCloseDetail(b));
@@ -2037,9 +2044,13 @@ public class AccountingScreen {
         return box;
     }
 
+    private List<TableColumn<FiscalYearCloseEntry, String>> corporateOnlyColumns = List.of();
+
     private void loadYearCloses() {
         async(api::listYearCloses,
                 rows -> {
+                    boolean corporate = rows.stream().anyMatch(FiscalYearCloseEntry::corporateTax);
+                    corporateOnlyColumns.forEach(c -> c.setVisible(corporate));
                     closesTable.setItems(FXCollections.observableArrayList(rows));
                     renderCloseDetail(closesTable.getSelectionModel().getSelectedItem());
                 },
@@ -2053,6 +2064,17 @@ public class AccountingScreen {
     }
 
     /** Pinta el panel de detalle/cierre para el ejercicio seleccionado. */
+    /** Instante del servidor (UTC) como día local dd/MM/yyyy. */
+    private static String localDate(String instant) {
+        if (instant == null || instant.isBlank()) return "";
+        try {
+            return java.time.Instant.parse(instant).atZone(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        } catch (java.time.format.DateTimeParseException ex) {
+            return instant;
+        }
+    }
+
     private void renderCloseDetail(FiscalYearCloseEntry e) {
         if (closeDetailBox == null) return;
         closeDetailBox.getChildren().clear();
@@ -2069,9 +2091,12 @@ public class AccountingScreen {
         VBox figures = new VBox(3,
                 kv(tt.apply("accounting.yc.col.income"), eur(e.incomeTotal())),
                 kv(tt.apply("accounting.yc.col.expense"), eur(e.expenseTotal())),
-                kv(tt.apply("accounting.yc.col.result"), eur(e.resultAmount())),
-                kv(tt.apply("accounting.yc.col.tax"), eur(e.taxAmount())),
-                kv(tt.apply("accounting.yc.col.after_tax"), eur(e.resultAfterTax())));
+                kv(tt.apply("accounting.yc.col.result"), eur(e.resultAmount())));
+        if (e.corporateTax()) {
+            figures.getChildren().addAll(
+                    kv(tt.apply("accounting.yc.col.tax"), eur(e.taxAmount())),
+                    kv(tt.apply("accounting.yc.col.after_tax"), eur(e.resultAfterTax())));
+        }
 
         if ("CLOSED".equals(e.status())) {
             Label closed = new Label(tt.apply("accounting.yc.is_closed"));
@@ -2079,6 +2104,18 @@ public class AccountingScreen {
             Button reopen = new Button(tt.apply("accounting.yc.reopen"));
             reopen.setOnAction(ev -> confirmReopen(e));
             closeDetailBox.getChildren().addAll(title, figures, closed, reopen);
+            return;
+        }
+
+        // Autónomos y comunidades de bienes: no hay impuesto ni reparto que decidir.
+        if (!e.corporateTax()) {
+            Label personal = new Label(tt.apply("accounting.yc.personal_hint"));
+            personal.setWrapText(true);
+            personal.setStyle("-fx-text-fill: #6e6e6e;");
+            Button closeBtn = new Button(tt.apply("accounting.yc.close"));
+            closeBtn.getStyleClass().add("button-primary");
+            closeBtn.setOnAction(ev -> confirmClose(e, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+            closeDetailBox.getChildren().addAll(title, figures, personal, closeBtn);
             return;
         }
 
@@ -2126,31 +2163,8 @@ public class AccountingScreen {
                         tt.apply("accounting.yc.unbalanced").replace("{d}", eur(after.subtract(sum))));
                 return;
             }
-            Alert confirm = new Alert(AlertType.CONFIRMATION,
-                    tt.apply("accounting.yc.confirm_close").replace("{y}", String.valueOf(e.periodYear())),
-                    ButtonType.YES, ButtonType.NO);
-            confirm.setHeaderText(null);
-            // Texto largo: sin altura mínima, JavaFX lo corta con "...".
-            confirm.getDialogPane().setPrefWidth(540);
-            confirm.getDialogPane().setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
-            confirm.showAndWait().ifPresent(bt -> {
-                if (bt != ButtonType.YES) return;
-                async(() -> api.closeYear(e.periodYear(),
-                                parse(reservesField.getText()),
-                                parse(dividendsField.getText()),
-                                parse(lossesField.getText()), null),
-                        done -> {
-                            // El cierre crea asientos: Diario y saldos al día.
-                            com.benjagest.ui.support.RefreshBus.emit(
-                                    com.benjagest.ui.support.RefreshBus.TOPIC_JOURNAL);
-                            loadYearCloses();
-                            selectYearInTable(e.periodYear());
-                            new Alert(AlertType.INFORMATION,
-                                    tt.apply("accounting.yc.closed_ok").replace("{y}", String.valueOf(e.periodYear())))
-                                    .showAndWait();
-                        },
-                        err -> showError(tt.apply("accounting.yc.error_close"), err));
-            });
+            confirmClose(e, parse(reservesField.getText()), parse(dividendsField.getText()),
+                    parse(lossesField.getText()));
         });
 
         closeDetailBox.getChildren().addAll(title, figures, new Separator(),
@@ -2159,6 +2173,33 @@ public class AccountingScreen {
                 row(tt.apply("accounting.yc.dividends"), dividendsField),
                 row(tt.apply("accounting.yc.losses"), lossesField),
                 balanceHint, closeBtn);
+    }
+
+    private void confirmClose(FiscalYearCloseEntry e, BigDecimal reserves, BigDecimal dividends,
+                              BigDecimal losses) {
+        Alert confirm = new Alert(AlertType.CONFIRMATION,
+                tt.apply("accounting.yc.confirm_close").replace("{y}", String.valueOf(e.periodYear())),
+                ButtonType.YES, ButtonType.NO);
+        confirm.setHeaderText(null);
+        // Texto largo: sin altura mínima, JavaFX lo corta con "...".
+        confirm.getDialogPane().setPrefWidth(540);
+        confirm.getDialogPane().setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+        confirm.showAndWait().ifPresent(bt -> {
+            if (bt != ButtonType.YES) return;
+            async(() -> api.closeYear(e.periodYear(),
+                            reserves, dividends, losses, null),
+                    done -> {
+                        // El cierre crea asientos: Diario y saldos al día.
+                        com.benjagest.ui.support.RefreshBus.emit(
+                                com.benjagest.ui.support.RefreshBus.TOPIC_JOURNAL);
+                        loadYearCloses();
+                        selectYearInTable(e.periodYear());
+                        new Alert(AlertType.INFORMATION,
+                                tt.apply("accounting.yc.closed_ok").replace("{y}", String.valueOf(e.periodYear())))
+                                .showAndWait();
+                    },
+                    err -> showError(tt.apply("accounting.yc.error_close"), err));
+        });
     }
 
     private void confirmReopen(FiscalYearCloseEntry e) {
