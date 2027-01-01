@@ -7,13 +7,13 @@
 > - **❓ ¿Cuándo pasar a un programa de pago certificado?** Decisión de Benjamin (2026-10-21): BENJAGEST NO se terminará para VeriFactu ni factura electrónica; cuando sean obligatorios se contrata un programa certificado. Plan: cambiar en un **1 de enero** (no a mitad de ejercicio), con toda probabilidad el **1-ene-2028** si se confirma octubre de 2028. Antes, preparar la **exportación** de BENJAGEST (facturas, PDF, clientes, diario) y comprobar que el programa nuevo importa histórico. Hasta entonces: solo arreglos y que la contabilidad cuadre, sin funciones nuevas. Guardar copia de la BD y los PDF fuera del equipo (obligación de conservación).
 > - **❓ Correo de Google "has compartido datos con BENJAGEST" en cada login con Google.** Causa: la app OAuth (proyecto "My First Project", cliente "BENJAGEST" de escritorio, cuenta `benjagest2026@gmail.com`) está en estado **"Prueba"**, y "Publicar app" está desactivado porque faltan página principal, política de privacidad y dominio autorizado. BENJAGEST NO fuerza el consentimiento en el login (`prompt=select_account`; solo "Conectar Gmail/Calendar" usa `prompt=consent`). Decisión de Benjamin: dejarlo así y borrar el correo; se evita entrando con email + contraseña. Publicarla exigiría una web propia; no merece la pena salvo cambio de planes.
 
-> **Última actualización: 2027-01-01 — REC-YA-EXISTE + ANIO-NUEVO (SIN PUBLICAR, irá en la 0.1.90).**
+> **Última actualización: 2027-01-01 — v0.1.90 — REC-YA-EXISTE + ANIO-NUEVO.**
 > 1. **REC-YA-EXISTE** — el aviso de recurrentes ya no ofrece uno que existe.
 > 2. **ANIO-NUEVO-1** — nadie abría el ejercicio 2027: todo se guardaba SIN asiento. Ahora se abre solo y recupera los asientos de facturas que faltaban (en borrador).
 > 3. **ANIO-NUEVO-2** — plazos de enero: 390 → 30/01; 190 y 180 → 31/01; 111/115 4T → 20/01. Tramos RETA: usa los últimos si faltan los del año.
 > 4. **ANIO-NUEVO-3** — cierre: cifras desde el diario, IS solo sociedades, asiento de apertura, reabrir anula los asientos, no cierra con borradores.
 >
-> **Verificado:** servidor aislado (gasto 2027 sin asiento recuperado al arrancar; cerrar / reabrir / recerrar 2026; 13 informes y modelos idénticos antes y después del cierre) y 357 pruebas. Pantallas NO vistas en ejecución.
+> **Verificado:** servidor aislado (gasto 2027 sin asiento recuperado al arrancar; cerrar / reabrir / recerrar 2026; 13 informes y modelos idénticos antes y después del cierre) y 357 pruebas. Pantallas de Cierre, Diario, Por validar y Fiscal vistas con el contenido del MSI 0.1.90.
 >
 > **Pendiente:** cargar valores oficiales 2027 cuando salgan (tramos RETA, bases SS, IRPF; mientras, usa los de 2026). "Crear recurrente" desde el aviso de Facturación/Compras pone el TOTAL como base y le suma 21 % de IVA. Una factura fechada en un año sin ejercicio (p. ej. 2025) sigue guardándose sin asiento y sin aviso. El balance no muestra el resultado del año en curso hasta cerrar.
 

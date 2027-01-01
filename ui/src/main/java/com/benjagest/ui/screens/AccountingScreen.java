@@ -2130,6 +2130,9 @@ public class AccountingScreen {
                     tt.apply("accounting.yc.confirm_close").replace("{y}", String.valueOf(e.periodYear())),
                     ButtonType.YES, ButtonType.NO);
             confirm.setHeaderText(null);
+            // Texto largo: sin altura mínima, JavaFX lo corta con "...".
+            confirm.getDialogPane().setPrefWidth(540);
+            confirm.getDialogPane().setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
             confirm.showAndWait().ifPresent(bt -> {
                 if (bt != ButtonType.YES) return;
                 async(() -> api.closeYear(e.periodYear(),
