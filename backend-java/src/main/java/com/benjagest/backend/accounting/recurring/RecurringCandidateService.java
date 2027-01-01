@@ -31,6 +31,8 @@ import org.springframework.stereotype.Service;
  * <p>Excluye candidatos para los que ya existe una recurrente activa
  * apuntando al mismo tercero + mismo importe — de lo contrario el
  * banner repetiría la sugerencia cada vez que se genere una nueva.
+ * Tampoco cuentan las facturas que generó una recurrente activa: si luego
+ * se le cambia el importe, las antiguas no deben volver a ofrecerse.
  */
 @Service
 public class RecurringCandidateService {
@@ -53,9 +55,8 @@ public class RecurringCandidateService {
      * preguntar "¿hacer recurrente?" tras validar una factura que YA
      * está cubierta por una plantilla.
      *
-     * <p>Compara substring sobre el payload_json (mismo enfoque que
-     * filterOutAlreadyRecurring). NO se compara NIF cuando viene
-     * vacío — en su lugar solo legalName + importe.
+     * <p>La comparación vive en {@link RecurringCoverage}: por NIF, o por
+     * nombre si falta el NIF, y el importe como número.
      */
     public boolean alreadyCovers(String kind, String partyName,
                                   java.math.BigDecimal amount) {
@@ -74,28 +75,8 @@ public class RecurringCandidateService {
         String companyId = tenantContext.getCurrentCompanyId();
         if (companyId == null || amount == null) return false;
         if (partyName == null || partyName.isBlank()) return false;
-        List<String> payloads = jdbcTemplate.query("""
-                SELECT payload_json
-                  FROM recurring_tasks
-                 WHERE company_id = ?
-                   AND kind = ?
-                   AND active = TRUE
-                """, (rs, n) -> rs.getString("payload_json"), companyId, kind);
-        String trimmedName = partyName.trim().toLowerCase();
-        String amountKey = "SALES_INVOICE".equals(kind) ? "unitPrice" : "baseAmount";
-        String amountStr = amount.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
-        String amountStrPlain = amount.toPlainString();
-        for (String pj : payloads) {
-            if (pj == null) continue;
-            String pjLower = pj.toLowerCase();
-            // Comparar nombre tercero (puede estar en customerLegalName
-            // para SALES o supplierName para PURCHASE).
-            boolean nameMatch = pjLower.contains(trimmedName);
-            boolean amountMatch = pj.contains(amountKey + "\":" + amountStr)
-                    || pj.contains(amountKey + "\":" + amountStrPlain);
-            if (nameMatch && amountMatch) return true;
-        }
-        return false;
+        return loadActive(companyId, kind).stream()
+                .anyMatch(r -> r.covers(null, partyNif, partyName, amount));
     }
 
     /**
@@ -151,6 +132,10 @@ public class RecurringCandidateService {
                    AND si.invoice_date >= ?
                    AND si.status IN ('VALIDATED', 'DRAFT')
                    AND si.total > 0
+                   AND NOT EXISTS (
+                       SELECT 1 FROM recurring_task_runs r
+                         JOIN recurring_tasks rt ON rt.id = r.recurring_task_id
+                        WHERE r.generated_id = si.id AND rt.active = TRUE)
                  GROUP BY si.customer_id, c.tax_identifier, c.legal_name, si.total
                 HAVING COUNT(*) >= 2
                  ORDER BY occurrences DESC, last_date DESC
@@ -194,6 +179,10 @@ public class RecurringCandidateService {
                  WHERE pi.company_id = ?
                    AND pi.invoice_date >= ?
                    AND pi.total_amount > 0
+                   AND NOT EXISTS (
+                       SELECT 1 FROM recurring_task_runs r
+                         JOIN recurring_tasks rt ON rt.id = r.recurring_task_id
+                        WHERE r.generated_id = pi.id AND rt.active = TRUE)
                  GROUP BY COALESCE(pi.supplier_nif, ''),
                           COALESCE(pi.supplier_name, ''),
                           pi.total_amount
@@ -229,47 +218,26 @@ public class RecurringCandidateService {
                                                        String companyId,
                                                        String kind) {
         if (candidates.isEmpty()) return candidates;
-        // Cargo todas las recurrentes activas del mismo kind una vez.
-        List<RecurringSnapshot> existing = jdbcTemplate.query("""
-                SELECT payload_json
-                  FROM recurring_tasks
-                 WHERE company_id = ?
-                   AND kind = ?
-                   AND active = TRUE
-                """, (rs, n) -> {
-            RecurringSnapshot r = new RecurringSnapshot();
-            r.payloadJson = rs.getString("payload_json");
-            return r;
-        }, companyId, kind);
-
+        List<RecurringCoverage> existing = loadActive(companyId, kind);
         List<Candidate> kept = new ArrayList<>();
         for (Candidate c : candidates) {
-            boolean covered = existing.stream().anyMatch(e ->
-                    payloadMatches(e.payloadJson, c, kind));
+            boolean covered = existing.stream().anyMatch(r ->
+                    r.covers(c.partyId, c.partyNif, c.partyName, c.totalAmount));
             if (!covered) kept.add(c);
         }
         return kept;
     }
 
-    /**
-     * Heurística superficial sobre el payload JSON: hay match si
-     * el payload contiene el NIF del tercero candidato Y un importe
-     * total cercano (mismo a 2 decimales).
-     */
-    private boolean payloadMatches(String payloadJson, Candidate c, String kind) {
-        if (payloadJson == null) return false;
-        String nifKey = "SALES_INVOICE".equals(kind) ? "customerNif" : "supplierNif";
-        String totalKey = "SALES_INVOICE".equals(kind) ? "unitPrice" : "totalAmount";
-        if (c.partyNif == null || c.partyNif.isBlank()) return false;
-        boolean nifOk = payloadJson.contains("\"" + nifKey + "\":\"" + c.partyNif + "\"");
-        if (!nifOk) return false;
-        // El importe en el JSON puede llevar varios formatos (450.0,
-        // 450.00, "450.00"). Solo comparamos por substring "valor."
-        // para ser tolerante con representaciones equivalentes.
-        String exact = c.totalAmount.setScale(2,
-                java.math.RoundingMode.HALF_UP).toPlainString();
-        return payloadJson.contains(totalKey + "\":" + exact)
-                || payloadJson.contains(totalKey + "\":" + c.totalAmount.toPlainString());
+    /** Recurrentes activas del kind, ya leídas para poder compararlas. */
+    private List<RecurringCoverage> loadActive(String companyId, String kind) {
+        return jdbcTemplate.query("""
+                SELECT payload_json
+                  FROM recurring_tasks
+                 WHERE company_id = ?
+                   AND kind = ?
+                   AND active = TRUE
+                """, (rs, n) -> RecurringCoverage.of(kind, rs.getString("payload_json")),
+                companyId, kind);
     }
 
     private String inferFrequency(LocalDate first, LocalDate last, int occurrences) {
@@ -306,9 +274,5 @@ public class RecurringCandidateService {
         public LocalDate getLastDate() { return lastDate; }
         public String getSampleInvoiceId() { return sampleInvoiceId; }
         public String getSuggestedFrequency() { return suggestedFrequency; }
-    }
-
-    private static class RecurringSnapshot {
-        String payloadJson;
     }
 }

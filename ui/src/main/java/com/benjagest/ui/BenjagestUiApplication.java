@@ -14342,6 +14342,15 @@ public class BenjagestUiApplication extends Application
             }
         }, "recurring-candidates-refresh").start();
 
+        // REC-YA-EXISTE: crear, editar o borrar un recurrente (o una factura)
+        // desde cualquier pantalla recalcula el aviso sin pulsar Refrescar.
+        com.benjagest.ui.support.RefreshBus.subscribe(
+                com.benjagest.ui.support.RefreshBus.TOPIC_RECURRING, refreshHolder[0], content);
+        com.benjagest.ui.support.RefreshBus.subscribe(
+                "SALES_INVOICE".equals(kind)
+                        ? com.benjagest.ui.support.RefreshBus.TOPIC_SALES
+                        : com.benjagest.ui.support.RefreshBus.TOPIC_PURCHASES,
+                refreshHolder[0], content);
         refreshHolder[0].run();
         return content;
     }
