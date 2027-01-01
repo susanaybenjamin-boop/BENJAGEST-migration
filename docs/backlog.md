@@ -7,20 +7,32 @@
 > - **❓ ¿Cuándo pasar a un programa de pago certificado?** Decisión de Benjamin (2026-10-21): BENJAGEST NO se terminará para VeriFactu ni factura electrónica; cuando sean obligatorios se contrata un programa certificado. Plan: cambiar en un **1 de enero** (no a mitad de ejercicio), con toda probabilidad el **1-ene-2028** si se confirma octubre de 2028. Antes, preparar la **exportación** de BENJAGEST (facturas, PDF, clientes, diario) y comprobar que el programa nuevo importa histórico. Hasta entonces: solo arreglos y que la contabilidad cuadre, sin funciones nuevas. Guardar copia de la BD y los PDF fuera del equipo (obligación de conservación).
 > - **❓ Correo de Google "has compartido datos con BENJAGEST" en cada login con Google.** Causa: la app OAuth (proyecto "My First Project", cliente "BENJAGEST" de escritorio, cuenta `benjagest2026@gmail.com`) está en estado **"Prueba"**, y "Publicar app" está desactivado porque faltan página principal, política de privacidad y dominio autorizado. BENJAGEST NO fuerza el consentimiento en el login (`prompt=select_account`; solo "Conectar Gmail/Calendar" usa `prompt=consent`). Decisión de Benjamin: dejarlo así y borrar el correo; se evita entrando con email + contraseña. Publicarla exigiría una web propia; no merece la pena salvo cambio de planes.
 
-> **2027-01-01 — Sin publicar — FILTRO-ANIO.**
+> - **📋 Pendiente a 2027-01-01 (v0.1.93), sin empezar:**
+>   - **Valores oficiales de 2027**: tramos RETA, bases de la SS e IRPF. Mientras no se carguen, usa los de 2026.
+>   - **Facturas de un año sin ejercicio** (p. ej. 2025): se guardan sin asiento y sin avisar.
+>   - **"Crear recurrente"** desde el aviso de Facturación o Compras: pone el total como base y le suma el 21 % de IVA.
+>   - **Balance**: no muestra el resultado del año en curso hasta cerrar.
+>   - **303 y 111 mensuales**: no se rellenan solos. **100 y 200**: se pagan sin asiento.
+>   - **190 / 111**: no separan las dietas ni las indemnizaciones exentas (clave L).
+>   - **Plazos**: sin fiestas locales ni Viernes Santo; el del 349 de julio (20-sept), sin confirmar en la AEAT.
+>   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
+>   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
+
+> **Última actualización: 2027-01-01 — v0.1.93 — FILTRO-ANIO.**
 >
 > - Ventas y Compras se abren en el año actual ("Limpiar" en Ventas vuelve a él). Nóminas y cuotas de la SS ya lo hacían y ganan "(todos)" (`/labor/payslips?year=0`).
 > - Al llegar desde un aviso o un indicador de pendientes (facturas vencidas, borradores, nóminas sin entregar...) la lista se abre en "(todos)": lo pendiente puede ser de años anteriores.
 > - Sin "(todos)" a propósito: Modelos AEAT, coste por empleado, cuadro de mando y cierre (calculan un ejercicio).
+> - **Verificado** con el contenido del MSI 0.1.93: actualización desde la 0.1.92, listas en ES/EN al abrir, y desde los avisos propios y de cliente. Pruebas de nóminas y modelos en verde (no se repitió la suite completa).
 
-> **2027-01-01 — v0.1.92 — 111-PERIODO + NOM-ANIO + 190-NOMINAS.**
+> **2027-01-01 — v0.1.92 — 111-PERIODO + NOM-ANIO + 190-NOMINAS.** Confirmada por Benjamin (*"todo correcto"*).
 >
 > - **111-PERIODO**: 111, 115 y 349 salen solo en los trimestres (o meses) con algo que declarar. Cuentan las nóminas y los contratos en vigor; una ficha de empleado sin contrato no obliga.
 > - **NOM-ANIO**: selector de año en la lista de nóminas.
 > - **190-NOMINAS**: el 190 lleva las nóminas (clave A) y las facturas de profesionales con retención (clave G). Comparte fuente con el 111, que ya no cuenta los alquileres (115/180).
 > - **Límite**: el 190 y el 111 usan el bruto entero de la nómina; las dietas y las indemnizaciones exentas (clave L) hay que separarlas a mano. Sin administradores (clave E) ni fichero para la AEAT.
 
-> **2027-01-01 — v0.1.91 — MODELOS-TIPO + CAL-PAGO + CIERRE-AUTONOMO + AVISOS-TIPO.**
+> **2027-01-01 — v0.1.91 — MODELOS-TIPO + CAL-PAGO + CIERRE-AUTONOMO + AVISOS-TIPO.** Instalada por Benjamin; vio el 111 de más, corregido en la 0.1.92.
 >
 > - **MODELOS-TIPO**: cada empresa ve sus modelos (`tax/TaxModelRules`, función pura): autónomo directa 130/100, módulos 131/100, sociedad 202/200, comunidad de bienes o sociedad civil 184; comunes 303/390/347; 111/190, 115/180 y 349 solo si hay movimientos. Casilla "Ver todos los modelos". V185 añade el 184 al catálogo. Plazos al siguiente día hábil (fin de semana + fiestas nacionales fijas; sin fiestas locales ni Viernes Santo).
 > - **CAL-PAGO**: botón por fila (Preparar / Continuar / Registrar pago / Ver). El pago pide fecha y el asiento sale con ella; también al marcar "Pagado" desde el editor. 100 y 200 se pagan sin asiento. El 349 trimestral calculaba el año entero: corregido. Al abrir una declaración presentada se ven las casillas guardadas.
@@ -28,7 +40,7 @@
 > - **AVISOS-TIPO**: los avisos de plazos salen del mismo calendario (`fiscal/TaxCalendarService` → `TaxFilingService.calendar`). El aviso de Inicio de la asesoría llevaba sin verse desde el 26-jun (estaba dentro de un `if` de modo empresario); ahora sale con toda la cartera o con el cliente abierto, y "Revisar" / "Abrir cliente" llevan al Calendario. En Tareas pendientes, "Modelos fiscales vencidos" cuenta también lo no empezado de este año (no lo anterior al alta del cliente) y hay un aviso nuevo de lo que vence en 30 días. El empresario no los ve. `tax_calendar_events` solo se lee para respetar lo marcado a mano; NUNCA alimentó la campana ni Google Calendar. `AdvisoryDashboardService.taxFilingsDueSoon` consulta columnas que no existen (siempre 0), pero ninguna pantalla lo muestra.
 > - **Límites / pendientes**: (1) el 303/111 mensual no se rellena solo, hay que poner los importes; (2) 123, 720, 322 y 411 solo con "ver todos"; (3) el plazo del 349 de julio (20-sept) no se pudo confirmar en la web de la AEAT.
 >
-> **Última actualización: 2027-01-01 — v0.1.90 — REC-YA-EXISTE + ANIO-NUEVO.**
+> **2027-01-01 — v0.1.90 — REC-YA-EXISTE + ANIO-NUEVO.** Instalada por Benjamin.
 > 1. **REC-YA-EXISTE** — el aviso de recurrentes ya no ofrece uno que existe.
 > 2. **ANIO-NUEVO-1** — nadie abría el ejercicio 2027: todo se guardaba SIN asiento. Ahora se abre solo y recupera los asientos de facturas que faltaban (en borrador).
 > 3. **ANIO-NUEVO-2** — plazos de enero: 390 → 30/01; 190 y 180 → 31/01; 111/115 4T → 20/01. Tramos RETA: usa los últimos si faltan los del año.
@@ -38,7 +50,7 @@
 >
 > **Pendiente:** cargar valores oficiales 2027 cuando salgan (tramos RETA, bases SS, IRPF; mientras, usa los de 2026). "Crear recurrente" desde el aviso de Facturación/Compras pone el TOTAL como base y le suma 21 % de IVA. Una factura fechada en un año sin ejercicio (p. ej. 2025) sigue guardándose sin asiento y sin aviso. El balance no muestra el resultado del año en curso hasta cerrar.
 
-> **Anterior: 2026-12-31 — v0.1.89 — REC-ADELANTAR + LOCK-VISTA.** "Ejecutar ahora" en un recurrente que aún no toca pregunta si se ADELANTA (la programada se salta) o se genera una EXTRA (la programada se mantiene). Antes, una cuota del día 1 lanzada el 31-12 se repetía el 01-01. Verificado con backend aislado (lanzamiento 31-12 + pasada simulada del 01-01) y la ventana en ES/EN. **LOCK-VISTA**: el bloqueo con BENJAGEST detrás de otro programa dejaba un azul vacío; ahora es una cortina con reloj, candado y aviso, y la pantalla del PIN comparte diseño (su panel tapaba el reloj y salía sin estilos). Descartados los salvapantallas de Windows: taparían el programa que se está usando (LOCK-BG).
+> **Anterior: 2026-12-31 — v0.1.89 — REC-ADELANTAR + LOCK-VISTA.** Confirmada por Benjamin el 01-01: los gastos adelantados no se repitieron. "Ejecutar ahora" en un recurrente que aún no toca pregunta si se ADELANTA (la programada se salta) o se genera una EXTRA (la programada se mantiene). Antes, una cuota del día 1 lanzada el 31-12 se repetía el 01-01. Verificado con backend aislado (lanzamiento 31-12 + pasada simulada del 01-01) y la ventana en ES/EN. **LOCK-VISTA**: el bloqueo con BENJAGEST detrás de otro programa dejaba un azul vacío; ahora es una cortina con reloj, candado y aviso, y la pantalla del PIN comparte diseño (su panel tapaba el reloj y salía sin estilos). Descartados los salvapantallas de Windows: taparían el programa que se está usando (LOCK-BG).
 
 > **Sesión anterior: 2026-12-19 — 🟢 v0.1.84 → v0.1.88 PUBLICADAS — escáner, gastos repetidos, filtros y totales.** **✅ Todas instaladas y CONFIRMADAS por Benjamin en producción** (última, 0.1.88: *"ya está actualizada"*). Comentario suyo al cerrar el día: *"al final se va a quedar tan bien la aplicación, que optaré en 2028 por seguir con ella"* — es una **inclinación, no una decisión**: la decisión escrita arriba (pasar a programa certificado) sigue en pie hasta que él diga otra cosa. Si se queda, la hoja de ruta está en la auditoría VERI*FACTU 2028.
 >
