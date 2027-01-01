@@ -33,13 +33,15 @@ public class PayslipsScreen extends ScreenBase {
     private final Runnable refreshLabor;
     private TableView<com.benjagest.ui.model.PayslipEntry> payslipsTable;
     private Node viewRoot;
+    private java.util.function.IntConsumer onYearShown = y -> {};
 
     /** Datos del módulo Labor que consume la pantalla de nómina (subconjunto del bundle del shell). */
     public record PayrollData(
             java.util.List<com.benjagest.ui.model.EmployeeEntry> employees,
             java.util.List<com.benjagest.ui.model.ContractEntry> contracts,
             java.util.List<com.benjagest.ui.model.PayslipEntry> payslips,
-            int currentYear) {}
+            int currentYear,
+            java.util.function.IntConsumer onYearShown) {}
 
     public PayslipsScreen(LaborApiClient laborApiClient, Function<String, String> tt, Router router,
                           Runnable refreshLaborAndJournal, Runnable refreshLabor) {
@@ -108,6 +110,7 @@ public class PayslipsScreen extends ScreenBase {
     public Node buildPayslipsTab(PayrollData bundle) {
         java.util.Map<String, String> empById = new java.util.HashMap<>();
         for (var e : bundle.employees()) empById.put(e.id(), e.fullName());
+        onYearShown = bundle.onYearShown();
 
         payslipsTable = new TableView<>();
         payslipsTable.getStyleClass().add("data-table");
@@ -164,6 +167,33 @@ public class PayslipsScreen extends ScreenBase {
         payslipsTable.getColumns().addAll(java.util.List.of(cPeriod, cEmp, cType, cGross, cSs, cIrpf, cNet, cStatus, cDelivery));
         payslipsTable.setItems(FXCollections.observableArrayList(bundle.payslips()));
 
+        int thisYear = java.time.LocalDate.now().getYear();
+        ComboBox<Integer> yearCombo = new ComboBox<>();
+        for (int y = thisYear + 1; y >= thisYear - 5; y--) yearCombo.getItems().add(y);
+        yearCombo.setValue(bundle.currentYear());
+        Runnable reloadYear = () -> {
+            int y = yearCombo.getValue();
+            Task<java.util.List<com.benjagest.ui.model.PayslipEntry>> rt = new Task<>() {
+                @Override protected java.util.List<com.benjagest.ui.model.PayslipEntry> call() throws Exception {
+                    return laborApiClient.listPayslips(y, null, null);
+                }
+            };
+            rt.setOnSucceeded(e -> {
+                // Si entretanto se ha elegido otro año, esta respuesta ya no vale.
+                if (yearCombo.getValue() == y) payslipsTable.setItems(FXCollections.observableArrayList(rt.getValue()));
+            });
+            rt.setOnFailed(e -> showError(t("labor.tab.payslips"),
+                    humanizeBackendError(rt.getException() == null ? "" : rt.getException().getMessage())));
+            start(rt, "payslips-reload");
+        };
+        yearCombo.valueProperty().addListener((o, ov, nv) -> {
+            onYearShown.accept(nv);
+            payslipsTable.getItems().clear();
+            reloadYear.run();
+        });
+        HBox yearRow = new HBox(8, new Label(t("labor.payslips.calc.year")), yearCombo);
+        yearRow.setAlignment(Pos.CENTER_LEFT);
+
         Button calcBtn = new Button(t("labor.payslips.action.calculate"));
         calcBtn.setGraphic(icon("fas-calculator"));
         calcBtn.setOnAction(ev -> {
@@ -196,7 +226,7 @@ public class PayslipsScreen extends ScreenBase {
 
         Button ssBtn = new Button(t("labor.payslips.action.ss"));
         ssBtn.setGraphic(icon("fas-building-columns"));
-        ssBtn.setOnAction(ev -> showSocialSecurityDialog(bundle.currentYear()));
+        ssBtn.setOnAction(ev -> showSocialSecurityDialog(yearCombo.getValue()));
 
         Button payBtn = new Button(t("labor.payslips.action.pay"));
         payBtn.setGraphic(icon("fas-money-check-alt"));
@@ -258,7 +288,7 @@ public class PayslipsScreen extends ScreenBase {
         hint.setWrapText(true);
         hint.getStyleClass().add("settings-hint");
 
-        VBox body = new VBox(10, hint, actions, payslipsTable);
+        VBox body = new VBox(10, hint, yearRow, actions, payslipsTable);
         VBox.setVgrow(payslipsTable, Priority.ALWAYS);
         body.setPadding(new Insets(12));
         this.viewRoot = body;
@@ -267,16 +297,7 @@ public class PayslipsScreen extends ScreenBase {
         // la entrega) desde su app: recarga la tabla para ver el estado actualizado.
         com.benjagest.ui.support.RefreshBus.subscribe(
                 com.benjagest.ui.support.RefreshBus.TOPIC_PAYSLIPS,
-                () -> {
-                    Task<java.util.List<com.benjagest.ui.model.PayslipEntry>> rt = new Task<>() {
-                        @Override protected java.util.List<com.benjagest.ui.model.PayslipEntry> call() throws Exception {
-                            return laborApiClient.listPayslips(bundle.currentYear(), null, null);
-                        }
-                    };
-                    rt.setOnSucceeded(e -> payslipsTable.setItems(
-                            FXCollections.observableArrayList(rt.getValue())));
-                    start(rt, "payslips-rt-reload");
-                },
+                reloadYear,
                 payslipsTable);
         return screenScroll(body);
     }
@@ -426,6 +447,7 @@ public class PayslipsScreen extends ScreenBase {
                         .replace("{skip}", String.valueOf(res.skipped()));
                 if (!res.errors().isEmpty()) msg += "\n\n" + String.join("\n", res.errors());
                 showInfo(t("labor.genmonth.title"), msg);
+                onYearShown.accept(y);
                 refreshLaborAndJournal();
             });
             tk.setOnFailed(ev -> showError(t("labor.genmonth.title"),
@@ -568,7 +590,7 @@ public class PayslipsScreen extends ScreenBase {
                             blankToNullOrSelf(notesArea.getText()), lines);
                 }
             };
-            task.setOnSucceeded(ev -> refreshLaborAndJournal());
+            task.setOnSucceeded(ev -> { onYearShown.accept(d.getYear()); refreshLaborAndJournal(); });
             task.setOnFailed(ev -> showError(t("labor.settlement.title"),
                     humanizeBackendError(task.getException() == null ? "" : task.getException().getMessage())));
             start(task, "settlement-generate");
@@ -649,6 +671,7 @@ public class PayslipsScreen extends ScreenBase {
             });
             tk.setOnFailed(ev2 -> status.setText(tk.getException() == null ? "" : tk.getException().getMessage()));
             start(tk, "payslip-extra");
+            onYearShown.accept(yr);
         });
 
         GridPane top = new GridPane();
@@ -763,6 +786,7 @@ public class PayslipsScreen extends ScreenBase {
             });
             tk.setOnFailed(ev2 -> status.setText(tk.getException() == null ? "" : tk.getException().getMessage()));
             start(tk, "payslip-batch");
+            onYearShown.accept(yr);
         });
 
         GridPane top = new GridPane();
@@ -1071,7 +1095,7 @@ public class PayslipsScreen extends ScreenBase {
                             other, blankToNullOrSelf(notesArea.getText()), extraConcepts);
                 }
             };
-            task.setOnSucceeded(ev -> refreshLaborAndJournal());
+            task.setOnSucceeded(ev -> { onYearShown.accept(yearCombo.getValue()); refreshLaborAndJournal(); });
             task.setOnFailed(ev -> {
                 Throwable ex = task.getException();
                 String detail = ex == null ? null : humanizeBackendError(ex.getMessage());
