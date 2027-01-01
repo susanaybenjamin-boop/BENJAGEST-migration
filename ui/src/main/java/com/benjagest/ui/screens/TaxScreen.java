@@ -2057,7 +2057,7 @@ public class TaxScreen extends ScreenBase {
             var sel = table.getSelectionModel().getSelectedItem();
             if (sel != null) { rows.remove(sel); recompute.run(); }
         });
-        Button recalcBtn = new Button(t("aeat347.recalc"));
+        Button recalcBtn = new Button(t("aeat190.recalc"));
         recalcBtn.setGraphic(icon("fas-sync"));
         recalcBtn.setOnAction(e -> {
             Task<java.util.List<com.benjagest.ui.model.Aeat190Row>> tk = new Task<>() {

@@ -7,6 +7,13 @@
 > - **❓ ¿Cuándo pasar a un programa de pago certificado?** Decisión de Benjamin (2026-10-21): BENJAGEST NO se terminará para VeriFactu ni factura electrónica; cuando sean obligatorios se contrata un programa certificado. Plan: cambiar en un **1 de enero** (no a mitad de ejercicio), con toda probabilidad el **1-ene-2028** si se confirma octubre de 2028. Antes, preparar la **exportación** de BENJAGEST (facturas, PDF, clientes, diario) y comprobar que el programa nuevo importa histórico. Hasta entonces: solo arreglos y que la contabilidad cuadre, sin funciones nuevas. Guardar copia de la BD y los PDF fuera del equipo (obligación de conservación).
 > - **❓ Correo de Google "has compartido datos con BENJAGEST" en cada login con Google.** Causa: la app OAuth (proyecto "My First Project", cliente "BENJAGEST" de escritorio, cuenta `benjagest2026@gmail.com`) está en estado **"Prueba"**, y "Publicar app" está desactivado porque faltan página principal, política de privacidad y dominio autorizado. BENJAGEST NO fuerza el consentimiento en el login (`prompt=select_account`; solo "Conectar Gmail/Calendar" usa `prompt=consent`). Decisión de Benjamin: dejarlo así y borrar el correo; se evita entrando con email + contraseña. Publicarla exigiría una web propia; no merece la pena salvo cambio de planes.
 
+> **2027-01-01 — sin publicar (0.1.92) — 111-PERIODO + NOM-ANIO + 190-NOMINAS.**
+>
+> - **111-PERIODO**: 111, 115 y 349 salen solo en los trimestres (o meses) con algo que declarar. Cuentan las nóminas y los contratos en vigor; una ficha de empleado sin contrato no obliga.
+> - **NOM-ANIO**: selector de año en la lista de nóminas.
+> - **190-NOMINAS**: el 190 lleva las nóminas (clave A) y las facturas de profesionales con retención (clave G). Comparte fuente con el 111, que ya no cuenta los alquileres (115/180).
+> - **Límite**: el 190 y el 111 usan el bruto entero de la nómina; las dietas y las indemnizaciones exentas (clave L) hay que separarlas a mano. Sin administradores (clave E) ni fichero para la AEAT.
+
 > **2027-01-01 — v0.1.91 — MODELOS-TIPO + CAL-PAGO + CIERRE-AUTONOMO + AVISOS-TIPO.**
 >
 > - **MODELOS-TIPO**: cada empresa ve sus modelos (`tax/TaxModelRules`, función pura): autónomo directa 130/100, módulos 131/100, sociedad 202/200, comunidad de bienes o sociedad civil 184; comunes 303/390/347; 111/190, 115/180 y 349 solo si hay movimientos. Casilla "Ver todos los modelos". V185 añade el 184 al catálogo. Plazos al siguiente día hábil (fin de semana + fiestas nacionales fijas; sin fiestas locales ni Viernes Santo).
@@ -1086,9 +1093,8 @@ Repaso punto por punto de lo que Benjamin reportó con el check en blanco. Estad
 - `[ ]` **347** (operaciones con terceros) — tiene NIF/nombre/trimestres/umbral 3.005,06. Falta:
   desglose de operaciones de seguros/arrendamientos, metálico >6.000€, y el criterio de
   cobro/devengo. Menor prioridad.
-- `[ ]` **190** (retenciones IRPF) — hoy suma retenciones por perceptor (clave G). Faltan las
-  claves/subclaves completas (A empleados, otras), percepciones dinerarias vs especie, y
-  ejercicios de devengo. Depende de tener bien la nómina (retenciones a empleados).
+- `[ ]` **190** (retenciones IRPF) — nóminas (clave A) y profesionales (clave G) hechas el 2027-01-01.
+  Faltan el resto de claves/subclaves, especie y ejercicios de devengo.
 - `[ ]` **111** (retenciones trimestral) — NO existe editor propio; se necesita para quien
   retiene a empleados/profesionales. Va con el bloque de nómina.
 - `[ ]` **349** (recapitulativa intracom) — NO existe. Depende de OPTYPE.

@@ -339,78 +339,64 @@ public class AeatExtraModelsService {
     //  Modelo 190
     // ====================================================================
 
+    /**
+     * Retención de cada factura de profesional: el abono a la 4751 de su asiento
+     * POSTED. Los alquileres (gasto en la 621) no entran: van al 115 y al 180. La
+     * comparten el 111 y el 190 para que los cuatro trimestres cuadren con el año.
+     */
+    private static final String PROFESSIONAL_WITHHOLDINGS = """
+            SELECT je.source_id AS pid, SUM(l.credit) AS retencion
+              FROM journal_entries je
+              JOIN journal_entry_lines l ON l.journal_entry_id = je.id
+              JOIN accounting_accounts a ON a.id = l.account_id AND a.code LIKE '4751%'
+             WHERE je.company_id = ? AND je.status = 'POSTED'
+               AND je.source_type = 'PURCHASE_INVOICE'
+               AND NOT EXISTS (
+                   SELECT 1 FROM journal_entry_lines r
+                     JOIN accounting_accounts ra ON ra.id = r.account_id AND ra.code LIKE '621%'
+                    WHERE r.journal_entry_id = je.id AND r.debit > 0)
+             GROUP BY je.source_id
+            HAVING SUM(l.credit) > 0
+            """;
+
+    /**
+     * Un perceptor por fila: clave A los trabajadores (sus nóminas del año menos las
+     * anuladas, tengan retención o no: la percepción se declara igual) y clave G los
+     * profesionales (solo sus facturas con retención). Mismas fuentes que el 111.
+     */
     @Transactional
     public Model190View generate190(int year, boolean persist) {
         String companyId = tenantContext.getCurrentCompanyId();
-
-        // Resumen por perceptor: sumar todas las retenciones del año
-        // desde journal_entry_lines con cuenta 4751 (HP acreedora por
-        // retenciones practicadas). El "perceptor" lo identificamos por
-        // el sourceId del journal_entry (cuando sea purchase/sales) y
-        // resolvemos el nif.
-        List<PerceptorTotals> perceptores = jdbcTemplate.query("""
-                SELECT p.supplier_nif AS nif,
-                       p.supplier_name AS name,
-                       'G' AS subclave,
-                       COALESCE(SUM(p.base_amount), 0) AS base,
-                       0 AS retencion
+        org.springframework.jdbc.core.RowMapper<Model190Row> mapper = (rs, n) -> new Model190Row(
+                rs.getString("nif"), rs.getString("name"), rs.getString("clave"),
+                rs.getBigDecimal("base"), rs.getBigDecimal("retencion"));
+        // Sin NIF también salen: se ve el hueco y se rellena en el editor.
+        List<Model190Row> rows = new ArrayList<>(jdbcTemplate.query("""
+                SELECT COALESCE(MAX(UPPER(TRIM(e.tax_identifier))), '') AS nif,
+                       MAX(e.full_name) AS name, 'A' AS clave,
+                       SUM(p.gross_amount) AS base, SUM(p.irpf_amount) AS retencion
+                  FROM payslips p
+                  JOIN employees e ON e.id = p.employee_id
+                 WHERE p.company_id = ? AND p.period_year = ? AND p.status <> 'CANCELLED'
+                 GROUP BY COALESCE(NULLIF(UPPER(TRIM(e.tax_identifier)), ''), e.id)
+                 ORDER BY name
+                """, mapper, companyId, year));
+        rows.addAll(jdbcTemplate.query("""
+                SELECT COALESCE(MAX(UPPER(TRIM(p.supplier_nif))), '') AS nif,
+                       COALESCE(MAX(p.supplier_name), '') AS name, 'G' AS clave,
+                       SUM(p.base_amount) AS base, SUM(ret.retencion) AS retencion
                   FROM purchase_invoices p
-                 WHERE p.company_id = ?
-                   AND YEAR(p.invoice_date) = ?
-                   AND p.supplier_nif IS NOT NULL
-                 GROUP BY p.supplier_nif, p.supplier_name
-                HAVING COUNT(*) > 0
-                """, (rs, n) -> new PerceptorTotals(
-                        rs.getString("nif"), rs.getString("name"),
-                        rs.getString("subclave"),
-                        rs.getBigDecimal("base"),
-                        rs.getBigDecimal("retencion")),
-                companyId, year);
-
-        // Para refinar: las retenciones reales están en journal_entry_lines
-        // contra cuenta 4751. Cruzamos esos importes con la fuente cuando
-        // el source_type es PURCHASE_INVOICE.
-        List<Map<String, Object>> raw = jdbcTemplate.query("""
-                SELECT p.supplier_nif AS nif,
-                       p.supplier_name AS name,
-                       COALESCE(SUM(l.credit), 0) AS retencion
-                  FROM purchase_invoices p
-                  JOIN journal_entries je ON je.source_type = 'PURCHASE_INVOICE'
-                                          AND je.source_id = p.id
-                  JOIN journal_entry_lines l ON l.journal_entry_id = je.id
-                  JOIN accounting_accounts a ON a.id = l.account_id
-                                            AND a.code LIKE '4751%'
-                 WHERE p.company_id = ?
-                   AND YEAR(p.invoice_date) = ?
-                   AND je.status = 'POSTED'
-                 GROUP BY p.supplier_nif, p.supplier_name
-                """, (rs, n) -> {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("nif", rs.getString("nif"));
-                    m.put("name", rs.getString("name"));
-                    m.put("retencion", rs.getBigDecimal("retencion"));
-                    return m;
-                }, companyId, year);
-
-        // Merge: para cada perceptor con base, asignar la retención si la hay.
-        Map<String, BigDecimal> retencionByNif = new LinkedHashMap<>();
-        for (Map<String, Object> r : raw) {
-            retencionByNif.put(((String) r.get("nif")).toUpperCase(),
-                    (BigDecimal) r.get("retencion"));
-        }
-        List<Model190Row> rows = new ArrayList<>();
-        BigDecimal totalRetenciones = BigDecimal.ZERO;
-        BigDecimal totalBase = BigDecimal.ZERO;
-        for (PerceptorTotals p : perceptores) {
-            BigDecimal ret = retencionByNif.getOrDefault(
-                    p.nif() == null ? "" : p.nif().toUpperCase(), BigDecimal.ZERO);
-            if (ret == null) ret = BigDecimal.ZERO;
-            // Solo incluir perceptores con retención > 0.
-            if (ret.signum() == 0) continue;
-            rows.add(new Model190Row(p.nif(), p.name(), p.subclave(), p.base(), ret));
-            totalRetenciones = totalRetenciones.add(ret);
-            totalBase = totalBase.add(p.base());
-        }
+                  JOIN (
+                """ + PROFESSIONAL_WITHHOLDINGS + """
+                       ) ret ON ret.pid = p.id
+                 WHERE p.company_id = ? AND YEAR(p.invoice_date) = ?
+                 GROUP BY COALESCE(NULLIF(UPPER(TRIM(p.supplier_nif)), ''), p.supplier_name, p.id)
+                 ORDER BY name
+                """, mapper, companyId, companyId, year));
+        BigDecimal totalBase = rows.stream().map(Model190Row::base)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalRetenciones = rows.stream().map(Model190Row::retencion)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         Model190View view = new Model190View(year, rows.size(),
                 totalBase, totalRetenciones, rows);
@@ -434,8 +420,7 @@ public class AeatExtraModelsService {
      * </ul>
      * Es la fuente correcta: el 111 declara lo retenido a los trabajadores, y el
      * bruto/IRPF viven en la propia nómina, exista o no su asiento y esté validado
-     * o no (a diferencia del 190, que hoy solo mira facturas de proveedores — ver
-     * backlog). Se cuentan todas las nóminas del trimestre menos las CANCELLED.
+     * o no. Se cuentan todas las nóminas del trimestre menos las CANCELLED.
      *
      * <p><b>II. Rendimientos de actividades económicas</b> (07/08/09) desde las
      * FACTURAS RECIBIDAS con retención (profesionales, clave G): base y retención
@@ -480,18 +465,11 @@ public class AeatExtraModelsService {
                        COALESCE(SUM(ret.retencion), 0) AS retencion
                   FROM purchase_invoices p
                   JOIN (
-                        SELECT je.source_id AS pid, SUM(l.credit) AS retencion
-                          FROM journal_entries je
-                          JOIN journal_entry_lines l ON l.journal_entry_id = je.id
-                          JOIN accounting_accounts a ON a.id = l.account_id AND a.code LIKE '4751%'
-                         WHERE je.company_id = ? AND je.status = 'POSTED'
-                           AND je.source_type = 'PURCHASE_INVOICE'
-                         GROUP BY je.source_id
+                """ + PROFESSIONAL_WITHHOLDINGS + """
                        ) ret ON ret.pid = p.id
                  WHERE p.company_id = ?
                    AND YEAR(p.invoice_date) = ?
                    AND QUARTER(p.invoice_date) = ?
-                   AND ret.retencion > 0
                 """, companyId, companyId, year, quarter);
         int actPerceptores = ((Number) actividades.get("perceptores")).intValue();
         BigDecimal actBase = toBigDecimal(actividades.get("base"));
@@ -1417,11 +1395,6 @@ public class AeatExtraModelsService {
             VatBreakdown repercutido, VatBreakdown soportado,
             BigDecimal resultadoLiquidacion,
             Map<String, Object> casillas
-    ) {}
-
-    private record PerceptorTotals(
-            String nif, String name, String subclave,
-            BigDecimal base, BigDecimal retencion
     ) {}
 
     public record Model190Row(
