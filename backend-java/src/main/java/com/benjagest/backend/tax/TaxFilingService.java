@@ -269,7 +269,7 @@ public class TaxFilingService {
      * Plazos estandar AEAT (sin festivos: el usuario ve la fecha base y
      * decide). Para los del IVA trimestral: 20 del mes siguiente al cierre
      * de trimestre (T4 hasta 30 de enero). 303 mensual: 30 dia mes
-     * siguiente. 347/390: 28-feb del ano siguiente.
+     * siguiente. 390: 30-ene; 190/180: 31-ene; 347: fin de febrero.
      */
     /**
      * Plazo de presentación del modelo. Es PURO (no toca estado ni BD).
@@ -282,11 +282,13 @@ public class TaxFilingService {
     static LocalDate computeDeadline(String modelCode, int year,
                                        Integer quarter, Integer month) {
         if (modelCode == null) return null;
-        // Modelos anuales con plazo enero/febrero ano siguiente
-        if ("390".equals(modelCode) || "347".equals(modelCode) || "180".equals(modelCode)
-                || "190".equals(modelCode)) {
-            return LocalDate.of(year + 1, Month.FEBRUARY, 28);
+        // Resúmenes anuales: cada uno tiene su plazo (antes salían todos el
+        // 28 de febrero, un mes tarde para 390, 190 y 180).
+        if ("390".equals(modelCode)) return LocalDate.of(year + 1, Month.JANUARY, 30);
+        if ("190".equals(modelCode) || "180".equals(modelCode)) {
+            return LocalDate.of(year + 1, Month.JANUARY, 31);
         }
+        if ("347".equals(modelCode)) return java.time.YearMonth.of(year + 1, Month.FEBRUARY).atEndOfMonth();
         if ("100".equals(modelCode)) {
             // Renta: campana suele cerrar a 30-jun
             return LocalDate.of(year + 1, Month.JUNE, 30);
@@ -304,7 +306,9 @@ public class TaxFilingService {
                 case 1 -> LocalDate.of(year, Month.APRIL, 20);
                 case 2 -> LocalDate.of(year, Month.JULY, 20);
                 case 3 -> LocalDate.of(year, Month.OCTOBER, 20);
-                case 4 -> LocalDate.of(year + 1, Month.JANUARY, 30);
+                // Retenciones: el 4T acaba el 20 de enero, no el 30.
+                case 4 -> LocalDate.of(year + 1, Month.JANUARY,
+                        List.of("111", "115", "123").contains(modelCode) ? 20 : 30);
                 default -> null;
             };
         }

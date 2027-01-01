@@ -249,6 +249,7 @@ public class SalesAndExpensesKpiService {
                    AND a.code LIKE '473%'
                    AND (e.source_type IS NULL
                         OR e.source_type NOT IN ('TAX_PAYMENT', 'TAX_LIQUIDATION'))
+                   AND COALESCE(e.source_type, '') NOT LIKE 'YEAR_CLOSE%'
                 """, BigDecimal.class, companyId, from, to);
         return v == null ? BigDecimal.ZERO : v;
     }
@@ -270,6 +271,7 @@ public class SalesAndExpensesKpiService {
                    AND e.status = 'POSTED'
                    AND e.entry_date BETWEEN ? AND ?
                    AND a.code LIKE ?
+                   AND COALESCE(e.source_type, '') NOT LIKE 'YEAR_CLOSE%'
                 """, BigDecimal.class, companyId, from, to, accountPrefix + "%");
         return v == null ? BigDecimal.ZERO : v;
     }
@@ -294,6 +296,7 @@ public class SalesAndExpensesKpiService {
                    AND e.status = 'POSTED'
                    AND e.entry_date BETWEEN ? AND ?
                    AND a.code LIKE ?
+                   AND COALESCE(e.source_type, '') NOT LIKE 'YEAR_CLOSE%'
                 """ + payrollFilter,
                 Integer.class, companyId, from, to, accountPrefix + "%");
         return c == null ? 0 : c;

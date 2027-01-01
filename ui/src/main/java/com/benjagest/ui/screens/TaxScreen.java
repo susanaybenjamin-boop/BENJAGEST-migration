@@ -25,7 +25,8 @@ import javafx.util.*;
 public class TaxScreen extends ScreenBase {
 
     private final AltaApiClient altaApiClient;
-    private int year = LocalDate.now().getYear();
+    // En enero se presenta el 4T y los resúmenes del año que acaba de terminar.
+    private int year = LocalDate.now().minusMonths(1).getYear();
     private Runnable onReload = () -> {};
     private TableView<com.benjagest.ui.model.TaxFilingEntry> taxFilingsTable;
     private TableView<com.benjagest.ui.model.TaxDueDateEntry> taxCalendarTable;

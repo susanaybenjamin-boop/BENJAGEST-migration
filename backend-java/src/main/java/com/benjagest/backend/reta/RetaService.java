@@ -238,7 +238,10 @@ public class RetaService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "annualNetIncome requerido");
         }
         BigDecimal monthly = annualNetIncome.divide(BigDecimal.valueOf(12), 2, RoundingMode.HALF_UP);
-        List<TramoRow> tramos = getTramos(year);
+        // ANIO-NUEVO: mientras no se carguen los tramos del año, valen los
+        // últimos publicados, igual que con las bases y tipos de nómina.
+        Integer source = listTramoYears().stream().filter(y -> y <= year).findFirst().orElse(year);
+        List<TramoRow> tramos = getTramos(source);
         if (tramos.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "No hay tramos RETA configurados para " + year
@@ -536,7 +539,8 @@ public class RetaService {
                 + "  JOIN journal_entries e ON e.id = l.journal_entry_id "
                 + "  JOIN accounting_accounts a ON a.id = l.account_id "
                 + " WHERE e.company_id = ? AND e.status = 'POSTED' "
-                + "   AND e.entry_date BETWEEN ? AND ? AND a.code LIKE ?",
+                + "   AND e.entry_date BETWEEN ? AND ? AND a.code LIKE ?"
+                + "   AND COALESCE(e.source_type, '') NOT LIKE 'YEAR_CLOSE%'",
                 BigDecimal.class, companyId, from, to, accountPrefix + "%");
         return v == null ? BigDecimal.ZERO : v;
     }

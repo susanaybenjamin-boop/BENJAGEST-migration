@@ -68,6 +68,14 @@ public class BackfillJournalService {
 
     @Transactional
     public BackfillResult run() {
+        return runSince(java.time.LocalDate.of(1900, 1, 1));
+    }
+
+    /**
+     * Igual que {@link #run()} pero solo con facturas desde esa fecha. Sin
+     * transacción común: si una falla, las demás conservan su asiento.
+     */
+    public BackfillResult runSince(java.time.LocalDate from) {
         String companyId = tenantContext.getCurrentCompanyId();
         String userId;
         try { userId = currentUserService.require().userId(); }
@@ -81,8 +89,9 @@ public class BackfillJournalService {
         List<String> purchaseIds = jdbcTemplate.query("""
                 SELECT id FROM purchase_invoices
                  WHERE company_id = ? AND journal_entry_id IS NULL
+                   AND invoice_date >= ?
                  ORDER BY invoice_date
-                """, (rs, n) -> rs.getString("id"), companyId);
+                """, (rs, n) -> rs.getString("id"), companyId, from);
         for (String id : purchaseIds) {
             purchasesProcessed++;
             PurchaseInvoice p = purchaseRepo.findById(id).orElse(null);
@@ -118,8 +127,9 @@ public class BackfillJournalService {
                           AND je.source_id = si.id
                           AND je.status <> 'VOIDED'
                    )
+                   AND si.invoice_date >= ?
                  ORDER BY si.invoice_date
-                """, (rs, n) -> rs.getString("id"), companyId);
+                """, (rs, n) -> rs.getString("id"), companyId, from);
         for (String id : salesIds) {
             salesProcessed++;
             SalesInvoice s = salesRepo.findById(id).orElse(null);

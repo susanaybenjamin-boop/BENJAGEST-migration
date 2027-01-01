@@ -37,7 +37,7 @@ import org.springframework.web.server.ResponseStatusException;
  *   de resultado a reservas/dividendos. Marca como CLOSED.
  * - reopen(year): permite reabrir si OWNER lo decide (audit).
  *
- * No realiza asientos contables automaticos (necesita libro diario).
+ * Genera regularización, cierre y apertura del año siguiente; reabrir los anula.
  */
 @Service
 public class FiscalYearCloseService {
@@ -47,17 +47,23 @@ public class FiscalYearCloseService {
     private final CurrentUserService currentUserService;
     private final ClosingEntriesService closingEntries;
     private final com.benjagest.backend.audit.AuditService auditService;
+    private final FiscalYearRolloverService fiscalYears;
+    private final com.benjagest.backend.aeat.TaxRegimeResolver taxRegimes;
 
     public FiscalYearCloseService(JdbcTemplate jdbcTemplate,
                                    TenantContext tenantContext,
                                    CurrentUserService currentUserService,
                                    ClosingEntriesService closingEntries,
-                                   com.benjagest.backend.audit.AuditService auditService) {
+                                   com.benjagest.backend.audit.AuditService auditService,
+                                   FiscalYearRolloverService fiscalYears,
+                                   com.benjagest.backend.aeat.TaxRegimeResolver taxRegimes) {
         this.jdbcTemplate = jdbcTemplate;
         this.tenantContext = tenantContext;
         this.currentUserService = currentUserService;
         this.closingEntries = closingEntries;
         this.auditService = auditService;
+        this.fiscalYears = fiscalYears;
+        this.taxRegimes = taxRegimes;
     }
 
     public List<CloseView> list() {
@@ -94,15 +100,9 @@ public class FiscalYearCloseService {
 
     @Transactional
     public CloseView precalculate(int year) {
-        BigDecimal income = sumIncome(year);
-        BigDecimal expenses = sumExpenses(year);
-        BigDecimal result = income.subtract(expenses);
-        // Estimacion IS al 25% (regla general PYME)
-        BigDecimal estimatedTax = result.signum() > 0
-                ? result.multiply(new BigDecimal("0.25"))
-                        .setScale(2, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
-        BigDecimal afterTax = result.subtract(estimatedTax);
+        Figures fig = figures(year);
+        BigDecimal income = fig.income(), expenses = fig.expenses(), result = fig.result();
+        BigDecimal estimatedTax = fig.tax(), afterTax = result.subtract(fig.tax());
 
         Integer existing = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM fiscal_year_closes
@@ -141,6 +141,15 @@ public class FiscalYearCloseService {
         if ("CLOSED".equals(current.status())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El ejercicio ya está cerrado");
         }
+        requireClosable(year);
+        // Lo que se cierra tiene que ser lo que el usuario ha visto.
+        if (current.resultAmount() == null
+                || figures(year).result().subtract(current.resultAmount()).abs()
+                        .compareTo(new BigDecimal("0.01")) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Las cifras de " + year + " han cambiado desde el precálculo. "
+                            + "Pulsa Precalcular otra vez y revisa el resultado.");
+        }
         BigDecimal reserves = req.reservesAllocation() == null ? BigDecimal.ZERO : req.reservesAllocation();
         BigDecimal divs = req.dividendsAllocation() == null ? BigDecimal.ZERO : req.dividendsAllocation();
         BigDecimal losses = req.accumulatedLossesAllocation() == null ? BigDecimal.ZERO : req.accumulatedLossesAllocation();
@@ -156,25 +165,10 @@ public class FiscalYearCloseService {
         try { userId = currentUserService.require().userId(); }
         catch (Exception ex) { userId = null; }
 
-        // Asientos contables del cierre — best effort. Si falla por falta
-        // de movimientos o de cuentas PGC, el cierre legal sigue adelante
-        // sin asiento (es lo razonable para empresas que llevan caja).
-        String regEntryId = null;
-        String closeEntryId = null;
-        try {
-            regEntryId = closingEntries.generateRegularizationEntry(year, userId);
-        } catch (Exception ex) {
-            System.err.println("[year-close] regularización no generada para "
-                    + year + ": " + ex.getMessage());
-        }
-        if (regEntryId != null) {
-            try {
-                closeEntryId = closingEntries.generateClosingEntry(year, userId);
-            } catch (Exception ex) {
-                System.err.println("[year-close] asiento cierre no generado para "
-                        + year + ": " + ex.getMessage());
-            }
-        }
+        // Todo en esta transacción: si un asiento falla, no se cierra nada.
+        fiscalYears.ensureYear(tenantContext.getCurrentCompanyId(), year + 1);
+        String regEntryId = closingEntries.generateRegularizationEntry(year, userId);
+        String closeEntryId = closingEntries.generateClosingAndOpening(year, userId);
 
         jdbcTemplate.update("""
                 UPDATE fiscal_year_closes
@@ -210,6 +204,10 @@ public class FiscalYearCloseService {
         if (!"CLOSED".equals(current.status())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El ejercicio no está cerrado");
         }
+        if ("CLOSED".equals(yearStatus(year + 1))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El ejercicio " + (year + 1) + " también está cerrado. Reabre antes ese.");
+        }
         String userId;
         try { userId = currentUserService.require().userId(); }
         catch (Exception ex) { userId = null; }
@@ -234,36 +232,97 @@ public class FiscalYearCloseService {
                  WHERE company_id = ? AND year_number = ?
                 """, tenantContext.getCurrentCompanyId(), year);
 
+        closingEntries.voidCloseEntries(year);
+
         auditService.recordFiscalYearReopened(userId,
                 tenantContext.getCurrentCompanyId(), year, reason);
 
         return get(year);
     }
 
-    private BigDecimal sumIncome(int year) {
-        BigDecimal v = jdbcTemplate.queryForObject("""
-                SELECT COALESCE(SUM(total), 0)
-                  FROM sales_invoices
-                 WHERE company_id = ?
-                   AND status IN ('VALIDATED', 'PAID', 'PARTIAL', 'OVERDUE')
-                   AND YEAR(invoice_date) = ?
-                """, BigDecimal.class, tenantContext.getCurrentCompanyId(), year);
-        return v == null ? BigDecimal.ZERO : v;
+    /** Motivos por los que cerrar ahora dejaría los libros mal. */
+    private void requireClosable(int year) {
+        String companyId = tenantContext.getCurrentCompanyId();
+        if (year >= java.time.LocalDate.now().getYear()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El ejercicio " + year + " todavía no ha terminado.");
+        }
+        if (yearStatus(year) == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No hay contabilidad del ejercicio " + year + " en esta empresa.");
+        }
+        Integer drafts = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM journal_entries
+                 WHERE company_id = ? AND status = 'DRAFT' AND YEAR(entry_date) = ?
+                """, Integer.class, companyId, year);
+        if (drafts != null && drafts > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Quedan " + drafts + " asientos de " + year + " por validar. "
+                            + "Valídalos o bórralos antes de cerrar: si no, quedarían fuera.");
+        }
+        Integer previous = jdbcTemplate.queryForObject("""
+                SELECT MIN(f.year_number) FROM fiscal_years f
+                 WHERE f.company_id = ? AND f.year_number < ? AND f.status <> 'CLOSED'
+                   AND EXISTS (SELECT 1 FROM journal_entries je
+                                WHERE je.fiscal_year_id = f.id AND je.status = 'POSTED')
+                """, Integer.class, companyId, year);
+        if (previous != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El ejercicio " + previous + " sigue abierto. Ciérralo antes que " + year + ".");
+        }
     }
 
-    private BigDecimal sumExpenses(int year) {
-        BigDecimal payroll = jdbcTemplate.queryForObject("""
-                SELECT COALESCE(SUM(gross_amount + ss_employee_amount * 0 + 0), 0)
-                  FROM payslips
-                 WHERE company_id = ? AND period_year = ?
-                """, BigDecimal.class, tenantContext.getCurrentCompanyId(), year);
-        BigDecimal depreciation = jdbcTemplate.queryForObject("""
-                SELECT COALESCE(SUM(depreciation_amount), 0)
-                  FROM fixed_asset_depreciations
-                 WHERE company_id = ? AND period_year = ?
-                """, BigDecimal.class, tenantContext.getCurrentCompanyId(), year);
-        return (payroll == null ? BigDecimal.ZERO : payroll)
-                .add(depreciation == null ? BigDecimal.ZERO : depreciation);
+    private String yearStatus(int year) {
+        return jdbcTemplate.query("""
+                SELECT status FROM fiscal_years WHERE company_id = ? AND year_number = ? LIMIT 1
+                """, rs -> rs.next() ? rs.getString("status") : null,
+                tenantContext.getCurrentCompanyId(), year);
+    }
+
+    private record Figures(BigDecimal income, BigDecimal expenses, BigDecimal result, BigDecimal tax) {}
+
+    /**
+     * Ingresos y gastos del año. Salen del DIARIO, que es lo que se cierra; las
+     * facturas solo se usan si la empresa no lleva contabilidad aquí. Antes los
+     * ingresos se sumaban con IVA y los gastos ignoraban las facturas de compra.
+     */
+    private Figures figures(int year) {
+        BigDecimal income = BigDecimal.ZERO;
+        BigDecimal expenses = BigDecimal.ZERO;
+        if (yearStatus(year) != null) {
+            ClosingEntriesService.RegularizationPreview p = closingEntries.previewRegularization(year);
+            income = p.incomesTotal();
+            expenses = p.expensesTotal();
+        }
+        if (income.signum() == 0 && expenses.signum() == 0) {
+            income = sum("""
+                    SELECT SUM(subtotal) FROM sales_invoices
+                     WHERE company_id = ? AND YEAR(invoice_date) = ?
+                       AND status IN ('VALIDATED', 'PAID', 'PARTIAL', 'OVERDUE')
+                    """, year);
+            expenses = sum("""
+                    SELECT SUM(base_amount) FROM purchase_invoices
+                     WHERE company_id = ? AND YEAR(invoice_date) = ? AND status = 'POSTED'
+                    """, year)
+                    .add(sum("SELECT SUM(gross_amount) FROM payslips WHERE company_id = ? AND period_year = ?", year))
+                    .add(sum("SELECT SUM(depreciation_amount) FROM fixed_asset_depreciations "
+                            + "WHERE company_id = ? AND period_year = ?", year));
+        }
+        BigDecimal result = income.subtract(expenses);
+        // El Impuesto de Sociedades (25% general) no existe para un autónomo.
+        var regime = taxRegimes.resolve(tenantContext.getCurrentCompanyId());
+        boolean is = regime == com.benjagest.backend.aeat.TaxRegimeResolver.Regime.SOCIEDAD
+                || regime == com.benjagest.backend.aeat.TaxRegimeResolver.Regime.DESCONOCIDO;
+        BigDecimal tax = is && result.signum() > 0
+                ? result.multiply(new BigDecimal("0.25")).setScale(2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        return new Figures(income, expenses, result, tax);
+    }
+
+    private BigDecimal sum(String sql, int year) {
+        BigDecimal v = jdbcTemplate.queryForObject(sql, BigDecimal.class,
+                tenantContext.getCurrentCompanyId(), year);
+        return v == null ? BigDecimal.ZERO : v;
     }
 
     private CloseView mapView(ResultSet rs, int rowNum) throws SQLException {

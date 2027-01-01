@@ -43,6 +43,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  */
 class SeriesNumberCollisionTest {
 
+    /** La serie numera con el año en curso. */
+    private static final int YEAR = java.time.Year.now().getValue();
+
     private static final String COMPANY = "c0num100-0000-0000-0000-000000000001";
 
     private static DB db;
@@ -86,7 +89,7 @@ class SeriesNumberCollisionTest {
 
         // Las 8 historicas importadas, tal cual estan en la BD de Benjamin.
         for (int i = 1; i <= 8; i++) {
-            historica(customerId, String.format("FRA-2026-%04d", i));
+            historica(customerId, String.format("FRA-" + YEAR + "-%04d", i));
         }
     }
 
@@ -112,7 +115,7 @@ class SeriesNumberCollisionTest {
     private static Series serieFraEn(int nextNumber) {
         return new Series(UUID.randomUUID().toString(), COMPANY, null,
                 "FRA", "SALES", "BY_YEAR", "{CODE}-{YYYY}-{0000}",
-                nextNumber, 2026, false, true, null, null);
+                nextNumber, YEAR, false, true, null, null);
     }
 
     @Test
@@ -122,7 +125,7 @@ class SeriesNumberCollisionTest {
 
         SeriesService.ClaimedNumber claimed = service.claimNextNumber(serie.id());
 
-        assertEquals("FRA-2026-0009", claimed.formatted(),
+        assertEquals("FRA-" + YEAR + "-0009", claimed.formatted(),
                 "el 0008 lo tiene una historica; hay que emitir el 0009, no chocar");
         assertEquals(9, claimed.sequence());
     }
@@ -146,7 +149,7 @@ class SeriesNumberCollisionTest {
         Series serie = serieFraEn(1);
         Mockito.when(repository.findByIdForUpdate(serie.id())).thenReturn(Optional.of(serie));
 
-        assertEquals("FRA-2026-0009", service.claimNextNumber(serie.id()).formatted(),
+        assertEquals("FRA-" + YEAR + "-0009", service.claimNextNumber(serie.id()).formatted(),
                 "del 0001 al 0008 estan todos ocupados por historicas");
     }
 
@@ -158,7 +161,7 @@ class SeriesNumberCollisionTest {
 
         SeriesService.ClaimedNumber claimed = service.claimNextNumber(serie.id());
 
-        assertEquals("FRA-2026-0020", claimed.formatted());
+        assertEquals("FRA-" + YEAR + "-0020", claimed.formatted());
         assertEquals(20, claimed.sequence());
         Mockito.verify(repository).updateCounter(Mockito.eq(serie.id()), Mockito.eq(21), Mockito.any());
     }
@@ -168,10 +171,10 @@ class SeriesNumberCollisionTest {
     void otraSerieDeLaMismaEmpresaNoSeVeAfectada() {
         Series rect = new Series(UUID.randomUUID().toString(), COMPANY, null,
                 "RECT", "SALES", "BY_YEAR", "{CODE}-{YYYY}-{0000}",
-                1, 2026, false, true, null, null);
+                1, YEAR, false, true, null, null);
         Mockito.when(repository.findByIdForUpdate(rect.id())).thenReturn(Optional.of(rect));
 
-        assertEquals("RECT-2026-0001", service.claimNextNumber(rect.id()).formatted(),
+        assertEquals("RECT-" + YEAR + "-0001", service.claimNextNumber(rect.id()).formatted(),
                 "el prefijo de la serie hace que el numero formateado sea distinto");
     }
 
