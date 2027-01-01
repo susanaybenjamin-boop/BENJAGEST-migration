@@ -38,6 +38,11 @@ public class TaxScreen extends ScreenBase {
         this.altaApiClient = altaApiClient;
     }
 
+    /** Abre en la pestaña Calendario en vez de en Declaraciones. */
+    public void startOnCalendar() {
+        selectedTab = 1;
+    }
+
     /** Monta el modulo en el centro del shell (modo propio). */
     public void mountStandalone() {
         onReload = this::mountStandalone;

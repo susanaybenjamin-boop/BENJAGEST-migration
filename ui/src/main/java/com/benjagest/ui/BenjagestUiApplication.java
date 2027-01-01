@@ -2123,45 +2123,57 @@ public class BenjagestUiApplication extends Application
      * que el polling periódico ({@link #pollPendingInvitations()}) pueda
      * refrescarlo sin necesidad de reentrar al Home.
      */
-    /** CAL-FISCAL — Banner home con vencimientos AEAT próximos. */
+    /**
+     * CAL-FISCAL — Aviso de Inicio con las declaraciones vencidas o que vencen
+     * pronto: las de toda la cartera en el panel de la asesoría, las del cliente
+     * cuando se actúa por él.
+     */
     private void loadTaxCalendarBanner(VBox slot) {
-        slot.getChildren().clear();
-        Task<java.util.List<com.benjagest.ui.model.TaxCalendarEventEntry>> task = new Task<>() {
+        boolean portfolio = !AuthSession.get().isActingForClient();
+        Task<java.util.List<com.benjagest.ui.model.TaxNoticeEntry>> task = new Task<>() {
             @Override
-            protected java.util.List<com.benjagest.ui.model.TaxCalendarEventEntry> call()
-                    throws Exception {
-                return altaApiClient.listUpcomingTaxCalendar(30);
+            protected java.util.List<com.benjagest.ui.model.TaxNoticeEntry> call() throws Exception {
+                return altaApiClient.taxNotices(portfolio);
             }
         };
         task.setOnSucceeded(ev -> {
-            var list = task.getValue();
-            if (list == null || list.isEmpty()) return;
-            slot.getChildren().add(buildTaxCalendarBannerCard(list, slot));
+            slot.getChildren().clear();
+            if (!task.getValue().isEmpty()) {
+                slot.getChildren().add(buildTaxCalendarBannerCard(task.getValue(), portfolio));
+            }
         });
-        task.setOnFailed(ev -> { /* sin BD o sin permisos — silencio */ });
+        // Si falla, el aviso simplemente no aparece (es opcional).
         start(task, "tax-calendar-banner");
     }
 
     private Node buildTaxCalendarBannerCard(
-            java.util.List<com.benjagest.ui.model.TaxCalendarEventEntry> list,
-            VBox parentSlot) {
-        Label headline = new Label(t("taxcal.banner.headline")
-                .replace("{n}", String.valueOf(list.size())));
+            java.util.List<com.benjagest.ui.model.TaxNoticeEntry> list, boolean portfolio) {
+        long overdue = list.stream().filter(com.benjagest.ui.model.TaxNoticeEntry::overdue).count();
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        if (overdue > 0) parts.add(t("taxcal.banner.overdue").replace("{n}", String.valueOf(overdue)));
+        if (list.size() > overdue) {
+            parts.add(t("taxcal.banner.upcoming").replace("{n}", String.valueOf(list.size() - overdue)));
+        }
+        Label headline = new Label(t("taxcal.banner.headline") + " " + String.join("   ·   ", parts));
         // Color de texto explícito: el fondo del banner es azul claro fijo
         // (#e0f2fe); sin -fx-text-fill el label hereda el color del tema, que
         // en oscuro es blanco → texto invisible (bug Benjamin 2026-06-23).
         headline.setStyle("-fx-font-weight: bold; -fx-text-fill: #0c4a6e;");
-        var first = list.get(0);
-        Label sub = new Label(t("taxcal.banner.body") + " "
-                + first.modelCode() + " · " + first.dueDate());
+        // Vienen por fecha: la primera que no ha vencido es la próxima.
+        var next = list.stream().filter(n -> !n.overdue()).findFirst();
+        Label sub = new Label(next.map(n -> t("taxcal.banner.body") + " " + n.modelCode() + " " + n.period()
+                + " · " + n.dueDateText() + (portfolio ? " · " + n.companyName() : "")).orElse(""));
         sub.setWrapText(true);
         sub.setStyle("-fx-text-fill: #0c4a6e;");
-        VBox copy = new VBox(2, headline, sub);
+        VBox copy = next.isPresent() ? new VBox(2, headline, sub) : new VBox(headline);
+        copy.setAlignment(Pos.CENTER_LEFT);
         Button review = new Button(t("taxcal.banner.review"));
         review.setGraphic(icon("fas-calendar-check"));
         review.getStyleClass().add("button-primary");
-        review.setOnAction(e -> showTaxCalendarDialog(parentSlot));
-        HBox card = new HBox(14, copy, new Region(), review);
+        review.setOnAction(e -> {
+            if (portfolio) showPendingTasksPanel(); else showTaxCalendar();
+        });
+        HBox card = new HBox(14, copy, review);
         HBox.setHgrow(copy, Priority.ALWAYS);
         card.setAlignment(Pos.CENTER_LEFT);
         card.setPadding(new Insets(14, 18, 14, 18));
@@ -2233,85 +2245,6 @@ public class BenjagestUiApplication extends Application
                 + " -fx-border-width: 1.5;"
                 + " -fx-border-radius: 10;");
         return card;
-    }
-
-    private void showTaxCalendarDialog(VBox bannerSlot) {
-        javafx.scene.control.Dialog<Void> dlg = new javafx.scene.control.Dialog<>();
-        dlg.setTitle(t("taxcal.dialog.title"));
-        dlg.getDialogPane().getButtonTypes().add(javafx.scene.control.ButtonType.CLOSE);
-
-        TableView<com.benjagest.ui.model.TaxCalendarEventEntry> table = new TableView<>();
-        table.setPrefSize(820, 420);
-        table.setPlaceholder(new Label(t("taxcal.dialog.empty")));
-
-        TableColumn<com.benjagest.ui.model.TaxCalendarEventEntry, String> cModel =
-                new TableColumn<>(t("taxcal.col.model"));
-        cModel.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().modelCode()));
-        cModel.setPrefWidth(80);
-        TableColumn<com.benjagest.ui.model.TaxCalendarEventEntry, String> cPeriod =
-                new TableColumn<>(t("taxcal.col.period"));
-        cPeriod.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().periodLabel()));
-        cPeriod.setPrefWidth(120);
-        TableColumn<com.benjagest.ui.model.TaxCalendarEventEntry, String> cDue =
-                new TableColumn<>(t("taxcal.col.due"));
-        cDue.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().dueDate()));
-        cDue.setPrefWidth(110);
-        cDue.setComparator(ISO_DATE_COMPARATOR);
-        TableColumn<com.benjagest.ui.model.TaxCalendarEventEntry, String> cDesc =
-                new TableColumn<>(t("taxcal.col.desc"));
-        cDesc.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().description()));
-        table.getColumns().addAll(java.util.List.of(cModel, cPeriod, cDue, cDesc));
-
-        Button markBtn = new Button(t("taxcal.mark_submitted"));
-        markBtn.setGraphic(icon("fas-check"));
-        markBtn.getStyleClass().add("button-primary");
-        markBtn.setDisable(true);
-        table.getSelectionModel().selectedItemProperty().addListener((o, ov, nv) ->
-                markBtn.setDisable(nv == null));
-
-        Runnable reload = () -> {
-            Task<java.util.List<com.benjagest.ui.model.TaxCalendarEventEntry>> tk = new Task<>() {
-                @Override protected java.util.List<com.benjagest.ui.model.TaxCalendarEventEntry>
-                        call() throws Exception {
-                    return altaApiClient.listUpcomingTaxCalendar(180);
-                }
-            };
-            tk.setOnSucceeded(e -> {
-                table.setItems(FXCollections.observableArrayList(tk.getValue()));
-                if (tk.getValue().isEmpty()) {
-                    loadTaxCalendarBanner(bannerSlot);
-                    dlg.close();
-                }
-            });
-            tk.setOnFailed(e -> showError(t("taxcal.fail.title"),
-                    tk.getException() == null ? "" : tk.getException().getMessage()));
-            start(tk, "taxcal-reload");
-        };
-        markBtn.setOnAction(e -> {
-            var sel = table.getSelectionModel().getSelectedItem();
-            if (sel == null) return;
-            javafx.scene.control.TextInputDialog td = new javafx.scene.control.TextInputDialog();
-            td.setTitle(t("taxcal.mark_submitted"));
-            td.setHeaderText(t("taxcal.mark_submitted.prompt"));
-            String notes = td.showAndWait().orElse(null);
-            if (notes == null) return;
-            Task<com.benjagest.ui.model.TaxCalendarEventEntry> tk = new Task<>() {
-                @Override protected com.benjagest.ui.model.TaxCalendarEventEntry
-                        call() throws Exception {
-                    return altaApiClient.markTaxCalendarSubmitted(sel.id(), notes);
-                }
-            };
-            tk.setOnSucceeded(s -> reload.run());
-            tk.setOnFailed(s -> showError(t("taxcal.fail.title"),
-                    tk.getException() == null ? "" : tk.getException().getMessage()));
-            start(tk, "taxcal-mark");
-        });
-
-        VBox box = new VBox(10, table, markBtn);
-        box.setPadding(new Insets(8));
-        dlg.getDialogPane().setContent(box);
-        reload.run();
-        dlg.showAndWait();
     }
 
     /** TPB-3 — Banner home con facturas pendientes de aprobación. */
@@ -2864,15 +2797,16 @@ public class BenjagestUiApplication extends Application
             VBox tpbInvoicesSlot = new VBox();
             content.getChildren().add(tpbInvoicesSlot);
             loadTpbPendingInvoicesBanner(tpbInvoicesSlot);
-            // CAL-FISCAL banner — vencimientos AEAT próximos en 30 días. Solo
-            // ASESORÍA: las declaraciones/Modelos AEAT son cosa de la asesoría, no
-            // del empresario (decisión Benjamin 2026-06-26, coherente con ocultarle
-            // el módulo Modelos AEAT).
-            if (appMode == AppMode.ADVISORY) {
-                VBox taxCalendarSlot = new VBox();
-                content.getChildren().add(taxCalendarSlot);
-                loadTaxCalendarBanner(taxCalendarSlot);
-            }
+        } else {
+            // CAL-FISCAL — Solo ASESORÍA: las declaraciones son cosa suya, no del
+            // empresario (decisión Benjamin 2026-06-26, coherente con ocultarle el
+            // módulo Modelos AEAT).
+            VBox taxCalendarSlot = new VBox();
+            content.getChildren().add(taxCalendarSlot);
+            loadTaxCalendarBanner(taxCalendarSlot);
+            com.benjagest.ui.support.RefreshBus.subscribe(
+                    com.benjagest.ui.support.RefreshBus.TOPIC_AEAT_MODELS,
+                    () -> loadTaxCalendarBanner(taxCalendarSlot), taxCalendarSlot);
         }
 
         // REFLEJO-5/6 — banner "por validar" (asientos + facturas recibidas) en
@@ -9945,6 +9879,10 @@ public class BenjagestUiApplication extends Application
         return row;
     }
 
+    private static boolean isFilingBucket(String type) {
+        return "OVERDUE_FILINGS".equals(type) || "UPCOMING_FILINGS".equals(type);
+    }
+
     /**
      * ¿Se muestra este tipo de aviso en el modo actual? El empresario NO lleva
      * contabilidad, así que NO ve "asientos por validar" (DRAFT_JOURNAL) — eso es
@@ -9952,7 +9890,9 @@ public class BenjagestUiApplication extends Application
      * El resto de avisos se muestran siempre.
      */
     private boolean bucketVisible(String type) {
-        if ("DRAFT_JOURNAL".equals(type) && appMode != AppMode.ADVISORY) return false;
+        // Los modelos de Hacienda tampoco: no tiene el módulo (2026-06-26).
+        if (("DRAFT_JOURNAL".equals(type) || isFilingBucket(type))
+                && appMode != AppMode.ADVISORY) return false;
         return true;
     }
 
@@ -9973,7 +9913,7 @@ public class BenjagestUiApplication extends Application
                             "advisory.client.tab.sales_and_expenses");
             case "DRAFT_PAYSLIPS", "UNDELIVERED_PAYSLIPS", "LEAVE_REQUESTS" ->
                     java.util.List.of("advisory.client.tab.labor");
-            case "OVERDUE_FILINGS" -> java.util.List.of("advisory.client.tab.tax_models");
+            case "OVERDUE_FILINGS", "UPCOMING_FILINGS" -> java.util.List.of("advisory.client.tab.tax_models");
             default -> java.util.List.of();
         };
     }
@@ -9985,7 +9925,7 @@ public class BenjagestUiApplication extends Application
             case "OVERDUE_INVOICES", "VERIFACTU_ERROR", "DRAFT_SALES" -> () -> showModule("billing");
             case "SUPPLIERS_NO_NIF", "DRAFT_PURCHASES" -> () -> showModule("purchases");
             case "DRAFT_PAYSLIPS", "UNDELIVERED_PAYSLIPS", "LEAVE_REQUESTS" -> this::showLaborModule;
-            case "OVERDUE_FILINGS" -> () -> showModule("tax");
+            case "OVERDUE_FILINGS", "UPCOMING_FILINGS" -> this::showTaxCalendar;
             default -> null;
         };
     }
@@ -15553,7 +15493,9 @@ public class BenjagestUiApplication extends Application
         // recarga SOLO esta pestaña, sin reemplazar el centro (no pierde la ficha).
         VBox holder = new VBox();
         VBox.setVgrow(holder, Priority.ALWAYS);
-        return new com.benjagest.ui.screens.TaxScreen(altaApiClient, this::t, this).mountInto(holder);
+        var screen = new com.benjagest.ui.screens.TaxScreen(altaApiClient, this::t, this);
+        if (isFilingBucket(pendingClientBucketType)) screen.startOnCalendar();
+        return screen.mountInto(holder);
     }
 
     /**
@@ -15682,6 +15624,16 @@ public class BenjagestUiApplication extends Application
     //  ALTA-6 — Modelos AEAT: listado, calendario, editores 303/130 y
     //  editor genérico para los demás modelos.
     // ===================================================================
+
+    /** Modelos AEAT abierto en el calendario: el destino de los avisos de plazos. */
+    private void showTaxCalendar() {
+        recordNav(this::showTaxCalendar);
+        currentModule = "tax";
+        select("tax");
+        var screen = new com.benjagest.ui.screens.TaxScreen(altaApiClient, this::t, this);
+        screen.startOnCalendar();
+        screen.mountStandalone();
+    }
 
     private void showTaxModels() {
         new com.benjagest.ui.screens.TaxScreen(altaApiClient, this::t, this).mountStandalone();

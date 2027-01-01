@@ -1,7 +1,9 @@
 package com.benjagest.backend.pending;
 
 import com.benjagest.backend.auth.RequiresRole;
+import com.benjagest.backend.fiscal.TaxCalendarService;
 import com.benjagest.backend.tenant.TenantContext;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -33,12 +35,16 @@ public class PendingTasksService {
     private static final String WARNING = "WARNING";
     private static final String INFO = "INFO";
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(PendingTasksService.class);
+
     private final JdbcTemplate jdbc;
     private final TenantContext tenant;
+    private final TaxCalendarService taxCalendar;
 
-    public PendingTasksService(JdbcTemplate jdbc, TenantContext tenant) {
+    public PendingTasksService(JdbcTemplate jdbc, TenantContext tenant, TaxCalendarService taxCalendar) {
         this.jdbc = jdbc;
         this.tenant = tenant;
+        this.taxCalendar = taxCalendar;
     }
 
     public record Bucket(String type, int count, String severity) {}
@@ -107,8 +113,18 @@ public class PendingTasksService {
         add(out, "SUPPLIERS_NO_NIF", WARNING, countSuppliersNoNif(in, args));
         add(out, "UNDELIVERED_PAYSLIPS", INFO, count("payslips",
                 "status = 'PAID' AND delivered_at IS NULL", in, args));
-        add(out, "OVERDUE_FILINGS", URGENT, count("tax_filings",
-                "status IN ('DRAFT','READY') AND deadline_at < CURRENT_DATE", in, args));
+        int overdueFilings = 0, upcomingFilings = 0;
+        for (String id : companyIds) {
+            try {
+                for (var n : taxCalendar.forCompany(id, LocalDate.now(), TaxCalendarService.NOTICE_DAYS)) {
+                    if (n.overdue()) overdueFilings++; else upcomingFilings++;
+                }
+            } catch (Exception ex) { // un cliente con datos raros no tumba el panel entero
+                log.warn("Avisos de modelos de la empresa {}: {}", id, ex.toString());
+            }
+        }
+        add(out, "OVERDUE_FILINGS", URGENT, overdueFilings);
+        add(out, "UPCOMING_FILINGS", WARNING, upcomingFilings);
         add(out, "DEHU_PENDING", WARNING, count("dehu_notifications",
                 "status = 'PENDING'", in, args));
         add(out, "UNRECONCILED_BANK", INFO, count("bank_movements",

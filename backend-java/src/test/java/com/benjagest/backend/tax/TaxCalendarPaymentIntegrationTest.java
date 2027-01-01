@@ -14,6 +14,7 @@ import com.benjagest.backend.accounting.FiscalYearGuardService;
 import com.benjagest.backend.accounting.FiscalYearRolloverService;
 import com.benjagest.backend.aeat.TaxRegimeResolver;
 import com.benjagest.backend.auth.CurrentUserService;
+import com.benjagest.backend.fiscal.TaxCalendarService;
 import com.benjagest.backend.tenant.TenantContext;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -191,5 +192,40 @@ class TaxCalendarPaymentIntegrationTest {
         tax.update(id, req("303", 2, "CANCELLED", null));
         assertNotEquals(id, tax.create(req("303", 2, "DRAFT", null)).id());
         assertTrue(tax.data(id).data().contains("ingresos"));
+    }
+
+    private static Set<String> notices(LocalDate today, boolean overdue) {
+        return new TaxCalendarService(jdbc, null, tax).forCompany(co, today, 30).stream()
+                .filter(n -> n.overdue() == overdue)
+                .map(n -> n.modelCode() + (n.periodQuarter() == null ? "" : "-" + n.periodQuarter()))
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    /** AVISOS-TIPO: los avisos salen del mismo calendario que la pantalla. */
+    @Test
+    void losAvisosSiguenElTipoDeEmpresaYLoPresentado() {
+        LocalDate jan = LocalDate.of(Y + 1, 1, 10);
+        assertEquals(Set.of("130-4", "303-4", "390"), notices(jan, false));
+        assertEquals(Set.of(), notices(jan, true), "lo del año pasado sin empezar no se arrastra");
+        presented("303", 4, "10");
+        tax.create(req("130", 4, "DRAFT", null));
+        assertEquals(Set.of("130-4", "390"), notices(jan, false), "un borrador sigue por presentar");
+        jdbc.update("""
+                INSERT INTO tax_calendar_events (id, company_id, model_code, period_label, due_date,
+                       description, fiscal_year, status)
+                VALUES (UUID(), ?, '390', ?, ?, 'x', ?, 'SUBMITTED')""",
+                co, "ANNUAL-" + Y, LocalDate.of(Y + 1, 1, 30), Y);
+        assertEquals(Set.of("130-4"), notices(jan, false), "se respeta lo marcado a mano antes");
+        form("SL");
+        assertEquals(Set.of("202", "303-3"), notices(LocalDate.of(Y, 10, 1), false));
+    }
+
+    @Test
+    void loVencidoAntesDelAltaNoSeAvisaSalvoQueEsteEmpezado() {
+        LocalDate aug = LocalDate.of(Y, 8, 1);
+        jdbc.update("UPDATE companies SET created_at = ? WHERE id = ?", LocalDate.of(Y, 6, 1).atStartOfDay(), co);
+        assertEquals(Set.of("100", "130-2", "303-2"), notices(aug, true));
+        tax.create(req("303", 1, "DRAFT", null));
+        assertTrue(notices(aug, true).contains("303-1"));
     }
 }
