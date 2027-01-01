@@ -1021,7 +1021,7 @@ public class ManualJournalEntryService {
         if (ids.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "No existe ejercicio fiscal para la fecha " + date
-                            + ". Crea uno en Configuración → Contabilidad → Ejercicios.");
+                            + ". El año en curso se abre solo; revisa que la fecha sea correcta.");
         }
         return ids.get(0);
     }

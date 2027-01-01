@@ -60,11 +60,15 @@ public class RecurringTaskScheduler {
     private final BusinessNotificationService businessNotifications;
     private final JdbcTemplate jdbcTemplate;
 
+    private final com.benjagest.backend.accounting.FiscalYearRolloverService fiscalYears;
+
     public RecurringTaskScheduler(RecurringTaskService service, TenantContext tenantContext,
                                   RecurringRunIdentity identity,
                                   AdvisoryNotificationService advisoryNotifications,
                                   BusinessNotificationService businessNotifications,
-                                  JdbcTemplate jdbcTemplate) {
+                                  JdbcTemplate jdbcTemplate,
+                                  com.benjagest.backend.accounting.FiscalYearRolloverService fiscalYears) {
+        this.fiscalYears = fiscalYears;
         this.service = service;
         this.tenantContext = tenantContext;
         this.identity = identity;
@@ -110,6 +114,9 @@ public class RecurringTaskScheduler {
      * due lo que la primera ejecutó.
      */
     public synchronized RunSummary runForDate(LocalDate date) {
+        // ANIO-NUEVO: el 1 de enero el ejercicio tiene que existir ANTES de
+        // generar nada; si no, el gasto nace sin asiento.
+        fiscalYears.ensureCurrentYear();
         List<RecurringTaskService.DueTask> due = service.findDueGlobally(date);
         int ok = 0, err = 0, skipped = 0;
         for (RecurringTaskService.DueTask t : due) {

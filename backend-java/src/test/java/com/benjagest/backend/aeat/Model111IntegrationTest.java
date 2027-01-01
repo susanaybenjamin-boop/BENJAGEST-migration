@@ -117,6 +117,10 @@ class Model111IntegrationTest {
                 """, UUID.randomUUID().toString(), COMPANY,
                 Date.valueOf("2026-01-01"), Date.valueOf("2026-12-31"));
 
+        // El pago se contabiliza con fecha de hoy: hace falta el ejercicio actual.
+        new com.benjagest.backend.accounting.FiscalYearRolloverService(jdbc, null, null)
+                .ensureYear(COMPANY, java.time.Year.now().getValue());
+
         String emp = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO employees (id, company_id, full_name) VALUES (?, ?, ?)",
                 emp, COMPANY, "Empleado Prueba 2T");
