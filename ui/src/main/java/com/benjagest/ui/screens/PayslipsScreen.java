@@ -34,6 +34,8 @@ public class PayslipsScreen extends ScreenBase {
     private TableView<com.benjagest.ui.model.PayslipEntry> payslipsTable;
     private Node viewRoot;
     private java.util.function.IntConsumer onYearShown = y -> {};
+    /** "Todos" en el selector de año de la lista (el servidor lo entiende igual). */
+    public static final int ALL_YEARS = 0;
 
     /** Datos del módulo Labor que consume la pantalla de nómina (subconjunto del bundle del shell). */
     public record PayrollData(
@@ -169,7 +171,14 @@ public class PayslipsScreen extends ScreenBase {
 
         int thisYear = java.time.LocalDate.now().getYear();
         ComboBox<Integer> yearCombo = new ComboBox<>();
+        yearCombo.getItems().add(ALL_YEARS);
         for (int y = thisYear + 1; y >= thisYear - 5; y--) yearCombo.getItems().add(y);
+        yearCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(Integer y) {
+                return y == null ? "" : y == ALL_YEARS ? t("list.filter.all") : String.valueOf(y);
+            }
+            @Override public Integer fromString(String s) { return null; }
+        });
         yearCombo.setValue(bundle.currentYear());
         Runnable reloadYear = () -> {
             int y = yearCombo.getValue();
@@ -226,7 +235,8 @@ public class PayslipsScreen extends ScreenBase {
 
         Button ssBtn = new Button(t("labor.payslips.action.ss"));
         ssBtn.setGraphic(icon("fas-building-columns"));
-        ssBtn.setOnAction(ev -> showSocialSecurityDialog(yearCombo.getValue()));
+        ssBtn.setOnAction(ev -> showSocialSecurityDialog(
+                yearCombo.getValue() == ALL_YEARS ? thisYear : yearCombo.getValue()));
 
         Button payBtn = new Button(t("labor.payslips.action.pay"));
         payBtn.setGraphic(icon("fas-money-check-alt"));

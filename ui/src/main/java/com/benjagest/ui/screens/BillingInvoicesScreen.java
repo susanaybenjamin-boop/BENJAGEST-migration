@@ -93,7 +93,10 @@ public class BillingInvoicesScreen extends ScreenBase {
         this.host = host;
     }
 
-    /** PAGO-2 — Fija el estado de cobro con el que aterrizar (antes de buildTab). */
+    /**
+     * PAGO-2 — Fija el estado de cobro con el que aterrizar (antes de buildTab),
+     * en todos los años. "ALL" = cualquier estado de cobro.
+     */
     public void setPaymentFilterIntent(String paymentStatus) {
         this.paymentFilterIntent = paymentStatus;
     }
@@ -161,10 +164,9 @@ public class BillingInvoicesScreen extends ScreenBase {
 
         // PAGO-2 — Llegada con intención desde el KPI "Pendiente de cobro" del
         // cuadro de mando: aterrizamos con ese estado de cobro ya filtrado.
-        boolean landedWithIntent = false;
-        if (paymentFilterIntent != null && billingPaymentFilter.getItems().contains(paymentFilterIntent)) {
+        boolean landedWithIntent = paymentFilterIntent != null;
+        if (landedWithIntent && billingPaymentFilter.getItems().contains(paymentFilterIntent)) {
             billingPaymentFilter.getSelectionModel().select(paymentFilterIntent);
-            landedWithIntent = true;
         }
         paymentFilterIntent = null;
 
@@ -174,7 +176,10 @@ public class BillingInvoicesScreen extends ScreenBase {
         billingYearFilter.getItems().add(t("list.filter.all"));
         int thisYear = LocalDate.now().getYear();
         for (int y = thisYear; y >= thisYear - 6; y--) billingYearFilter.getItems().add(String.valueOf(y));
-        billingYearFilter.getSelectionModel().selectFirst();
+        // FILTRO-ANIO — se abre en el año actual. Si se llega desde un aviso o un
+        // indicador, en "todos": lo pendiente puede ser de años anteriores.
+        if (landedWithIntent) billingYearFilter.getSelectionModel().selectFirst();
+        else billingYearFilter.setValue(String.valueOf(thisYear));
         billingYearFilter.getStyleClass().add("form-input");
 
         billingPeriodFilter = new ComboBox<>();
@@ -187,7 +192,7 @@ public class BillingInvoicesScreen extends ScreenBase {
         billingPeriodFilter.setValue(PERIOD_YEAR);
         billingPeriodFilter.getStyleClass().add("form-input");
         // Sin año elegido el periodo no tiene sentido: se desactiva.
-        billingPeriodFilter.setDisable(true);
+        billingPeriodFilter.setDisable(selectedYear() == null);
 
         billingCustomerFilter = new TextField();
         billingCustomerFilter.setPromptText(t("list.filter.customer.prompt"));
@@ -219,9 +224,9 @@ public class BillingInvoicesScreen extends ScreenBase {
                 billingStatusFilter.getSelectionModel().selectFirst();
                 billingPaymentFilter.getSelectionModel().selectFirst();
                 billingTypeFilter.getSelectionModel().selectFirst();
-                billingYearFilter.getSelectionModel().selectFirst();
+                billingYearFilter.setValue(String.valueOf(LocalDate.now().getYear()));
                 billingPeriodFilter.setValue(PERIOD_YEAR);
-                billingPeriodFilter.setDisable(true);
+                billingPeriodFilter.setDisable(false);
                 billingCustomerFilter.clear();
             } finally {
                 resettingFilters = false;
@@ -320,7 +325,7 @@ public class BillingInvoicesScreen extends ScreenBase {
         billingTable.itemsProperty().addListener((o, ov, nv) -> refreshTotals());
         billingTable.setItems(FXCollections.observableArrayList(initialList));
         refreshTotals();
-        // PAGO-2 — la lista inicial que trae el shell viene SIN filtrar; si
+        // PAGO-2 — la lista inicial que trae el shell es la del año actual; si
         // hemos aterrizado con intención hay que volver a pedirla ya filtrada.
         if (landedWithIntent) {
             reloadInvoices();
