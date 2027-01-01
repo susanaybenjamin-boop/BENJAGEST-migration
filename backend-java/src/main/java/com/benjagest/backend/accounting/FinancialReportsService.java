@@ -112,7 +112,7 @@ public class FinancialReportsService {
 
     public ProfitAndLoss profitAndLoss(LocalDate from, LocalDate to) {
         String companyId = tenantContext.getCurrentCompanyId();
-        List<AccountBalance> all = balancesBetween(companyId, from, to);
+        List<AccountBalance> all = balancesBetween(companyId, from, to, ClosingEntriesService.NOT_YEAR_CLOSE);
 
         // Ingresos (grupo 7) → saldo acreedor.
         BalanceSection ingresosExplotacion = section("Importe neto de la cifra de negocios", all, code ->
@@ -186,6 +186,7 @@ public class FinancialReportsService {
                   LEFT JOIN journal_entries je ON je.id = l.journal_entry_id
                                               AND je.status = 'POSTED'
                                               AND je.entry_date <= ?
+                """ + ClosingEntriesService.NOT_CLOSING_OPENING + """
                  WHERE a.company_id = ?
                  GROUP BY a.id, a.code, a.name
                  ORDER BY a.code
@@ -195,7 +196,8 @@ public class FinancialReportsService {
                 Date.valueOf(asOf), companyId);
     }
 
-    private List<AccountBalance> balancesBetween(String companyId, LocalDate from, LocalDate to) {
+    private List<AccountBalance> balancesBetween(String companyId, LocalDate from, LocalDate to,
+                                                 String yearCloseFilter) {
         // CONTA-4 - idem: los asientos anulados no cuentan, y una linea fuera del
         // rango tampoco (antes se colaba porque je.entry_date quedaba a NULL).
         StringBuilder sql = new StringBuilder("""
@@ -206,7 +208,7 @@ public class FinancialReportsService {
                   LEFT JOIN journal_entry_lines l ON l.account_id = a.id
                   LEFT JOIN journal_entries je ON je.id = l.journal_entry_id
                                               AND je.status = 'POSTED'
-                """);
+                """).append(yearCloseFilter);
         List<Object> args = new ArrayList<>();
         if (from != null) { sql.append(" AND je.entry_date >= ?"); args.add(Date.valueOf(from)); }
         if (to != null)   { sql.append(" AND je.entry_date <= ?"); args.add(Date.valueOf(to)); }
@@ -222,7 +224,7 @@ public class FinancialReportsService {
     private Map<String, BigDecimal> saldosPorCuenta(String companyId,
                                                        LocalDate from, LocalDate to,
                                                        String prefix) {
-        List<AccountBalance> raw = balancesBetween(companyId, from, to);
+        List<AccountBalance> raw = balancesBetween(companyId, from, to, ClosingEntriesService.NOT_CLOSING_OPENING);
         Map<String, BigDecimal> out = new LinkedHashMap<>();
         for (AccountBalance b : raw) {
             if (prefix != null && !b.code.startsWith(prefix)) continue;

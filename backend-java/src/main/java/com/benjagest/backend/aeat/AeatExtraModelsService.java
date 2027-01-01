@@ -587,6 +587,7 @@ public class AeatExtraModelsService {
                AND (a.code LIKE '7%' OR a.code LIKE '477%')
                AND NOT EXISTS (SELECT 1 FROM sales_invoices sv WHERE sv.id = e.source_id)
                AND e.source_type <> 'SALES_INVOICE'
+               AND e.source_type NOT LIKE 'YEAR_CLOSE%'
                -- El asiento tiene que ser UNA VENTA de verdad: con una linea de
                -- ingresos en el haber. Sin esta condicion se colaba el asiento
                -- del PAGO del propio 303, que carga la 477 para liquidarla; su
@@ -1104,6 +1105,7 @@ public class AeatExtraModelsService {
                  WHERE e.company_id = ? AND e.status = 'POSTED'
                    AND a.code LIKE '7%' AND a.code NOT LIKE '477%'
                    AND e.source_type <> 'SALES_INVOICE'
+                   AND e.source_type NOT LIKE 'YEAR_CLOSE%'
                    AND NOT EXISTS (SELECT 1 FROM sales_invoices sv WHERE sv.id = e.source_id)
                    AND YEAR(e.entry_date) = ? AND MONTH(e.entry_date) <= ?
                 """, BigDecimal.class, companyId, year, mTo)).setScale(2, RoundingMode.HALF_UP);
@@ -1150,6 +1152,7 @@ public class AeatExtraModelsService {
                   JOIN accounting_accounts a ON a.id = l.account_id
                  WHERE e.company_id = ? AND e.status = 'POSTED'
                    AND a.code LIKE '6%' AND a.irpf_deductible_default = TRUE
+                   AND COALESCE(e.source_type, '') NOT LIKE 'YEAR_CLOSE%'
                    AND NOT EXISTS (SELECT 1 FROM purchase_invoices p
                        WHERE p.id = e.source_id OR p.journal_entry_id = e.id)
                    AND YEAR(e.entry_date) = ? AND MONTH(e.entry_date) <= ?

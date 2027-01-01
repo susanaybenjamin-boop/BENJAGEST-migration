@@ -456,7 +456,7 @@ public class AccountingScreen {
                 "SS_PAYMENT",
                 "LOAN_INSTALLMENT",
                 "ASSET_ACQUISITION", "ASSET_DEPRECIATION", "ASSET_DISPOSAL",
-                "YEAR_CLOSE_REGULARIZATION", "YEAR_CLOSE_CLOSING",
+                "YEAR_CLOSE_REGULARIZATION", "YEAR_CLOSE_CLOSING", "YEAR_CLOSE_OPENING",
                 "TAX_LIQUIDATION", "TAX_PAYMENT",
                 "RECURRING_TASK", "RECURRING_ACCOUNTING", "HISTORICAL_IMPORT",
                 "COMPENSATION", "COMPENSATION_REVERSAL"));
@@ -2137,6 +2137,9 @@ public class AccountingScreen {
                                 parse(dividendsField.getText()),
                                 parse(lossesField.getText()), null),
                         done -> {
+                            // El cierre crea asientos: Diario y saldos al día.
+                            com.benjagest.ui.support.RefreshBus.emit(
+                                    com.benjagest.ui.support.RefreshBus.TOPIC_JOURNAL);
                             loadYearCloses();
                             selectYearInTable(e.periodYear());
                             new Alert(AlertType.INFORMATION,
@@ -2163,7 +2166,12 @@ public class AccountingScreen {
         confirm.showAndWait().ifPresent(bt -> {
             if (bt != ButtonType.YES) return;
             async(() -> api.reopenYear(e.periodYear(), "Reapertura desde UI"),
-                    done -> { loadYearCloses(); selectYearInTable(e.periodYear()); },
+                    done -> {
+                        com.benjagest.ui.support.RefreshBus.emit(
+                                com.benjagest.ui.support.RefreshBus.TOPIC_JOURNAL);
+                        loadYearCloses();
+                        selectYearInTable(e.periodYear());
+                    },
                     err -> showError(tt.apply("accounting.yc.error_reopen"), err));
         });
     }

@@ -151,6 +151,7 @@ public class ClientFinancialsService {
                    AND e.status = 'POSTED'
                    AND e.entry_date <= ?
                    AND (a.code LIKE '400%' OR a.code LIKE '410%')
+                   AND COALESCE(e.source_type, '') NOT LIKE 'YEAR_CLOSE%'
                 """, BigDecimal.class, companyId, Date.valueOf(to));
         if (v == null || v.signum() < 0) return BigDecimal.ZERO;
         return v;
@@ -181,6 +182,7 @@ public class ClientFinancialsService {
                  WHERE e.company_id = ?
                    AND e.status = 'POSTED'
                    AND YEAR(e.entry_date) = ?
+                   AND COALESCE(e.source_type, '') NOT LIKE 'YEAR_CLOSE%'
                  GROUP BY MONTH(e.entry_date)
                 """, rs -> {
             int m = rs.getInt("m");
@@ -251,6 +253,7 @@ public class ClientFinancialsService {
                    AND e.status = 'POSTED'
                    AND e.entry_date BETWEEN ? AND ?
                    AND a.code LIKE ?
+                   AND COALESCE(e.source_type, '') NOT LIKE 'YEAR_CLOSE%'
                 """, BigDecimal.class, companyId,
                 Date.valueOf(from), Date.valueOf(to), prefix + "%");
         return v == null ? BigDecimal.ZERO : v;

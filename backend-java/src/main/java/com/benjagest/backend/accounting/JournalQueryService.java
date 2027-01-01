@@ -136,7 +136,7 @@ public class JournalQueryService {
                        AND l.account_id = ?
                        AND je.status = 'POSTED'
                        AND je.entry_date < ?
-                    """, BigDecimal.class, companyId, accountId, Date.valueOf(from));
+                    """ + ClosingEntriesService.NOT_CLOSING_OPENING, BigDecimal.class, companyId, accountId, Date.valueOf(from));
             opening = v == null ? BigDecimal.ZERO : v;
         }
 
@@ -150,7 +150,7 @@ public class JournalQueryService {
                  WHERE je.company_id = ?
                    AND l.account_id = ?
                    AND je.status = 'POSTED'
-                """);
+                """).append(ClosingEntriesService.NOT_CLOSING_OPENING);
         List<Object> args = new ArrayList<>();
         args.add(companyId);
         args.add(accountId);
@@ -220,7 +220,7 @@ public class JournalQueryService {
                   LEFT JOIN journal_entry_lines l ON l.account_id = a.id
                   LEFT JOIN journal_entries je ON je.id = l.journal_entry_id
                                               AND je.status = 'POSTED'
-                """);
+                """).append(ClosingEntriesService.NOT_CLOSING_OPENING);
         List<Object> args = new ArrayList<>();
         // Las fechas van en el ON, con el resto de condiciones del asiento.
         if (from != null) { sql.append(" AND je.entry_date >= ?"); args.add(Date.valueOf(from)); }

@@ -453,6 +453,7 @@ public class TaxLedgerService {
                    AND je.status = 'POSTED'
                    AND je.entry_date BETWEEN ? AND ?
                    AND a.code LIKE ?
+                   AND COALESCE(je.source_type, '') NOT LIKE 'YEAR_CLOSE%'
                 """, BigDecimal.class, companyId, Date.valueOf(from), Date.valueOf(to), prefix + "%");
         return v == null ? BigDecimal.ZERO : v;
     }
@@ -480,6 +481,7 @@ public class TaxLedgerService {
                    AND je.status = 'POSTED'
                    AND je.entry_date BETWEEN ? AND ?
                    AND a.code LIKE ?
+                   AND COALESCE(je.source_type, '') NOT LIKE 'YEAR_CLOSE%'
                 """, BigDecimal.class, companyId, Date.valueOf(start), Date.valueOf(end), prefix + "%");
         return v == null ? BigDecimal.ZERO : v;
     }

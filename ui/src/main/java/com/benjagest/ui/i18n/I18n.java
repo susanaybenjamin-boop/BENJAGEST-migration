@@ -4438,11 +4438,11 @@ public final class I18n {
             // L3-4 — Calendario laboral (EN)
             case "labor.tab.work_calendar" -> "Work calendar";
             case "workcal.hint" -> "National + regional public holidays (Spanish Labour Law art. 37.2 ET, max 14/year).";
-            case "workcal.btn.bootstrap" -> "Generate 2026 calendar";
+            case "workcal.btn.bootstrap" -> "Generate calendar";
             case "workcal.btn.add_holiday" -> "Add holiday";
             case "workcal.btn.remove_holiday" -> "Remove holiday";
             case "workcal.btn.delete_calendar" -> "Delete calendar";
-            case "workcal.empty.calendars" -> "No calendars yet — click \"Generate 2026 calendar\" to start.";
+            case "workcal.empty.calendars" -> "No calendars yet — click \"Generate calendar\" to start.";
             case "workcal.empty.holidays" -> "Select a calendar to see its holidays.";
             case "workcal.col.year" -> "Year";
             case "workcal.col.name" -> "Name";
@@ -4838,11 +4838,11 @@ public final class I18n {
             // L3-4 — Calendario laboral (ES)
             case "labor.tab.work_calendar" -> "Calendario laboral";
             case "workcal.hint" -> "Festivos nacionales + autonómicos + locales (Art. 37.2 Estatuto Trabajadores, máx. 14/año).";
-            case "workcal.btn.bootstrap" -> "Generar calendario 2026";
+            case "workcal.btn.bootstrap" -> "Generar calendario";
             case "workcal.btn.add_holiday" -> "Añadir festivo";
             case "workcal.btn.remove_holiday" -> "Eliminar festivo";
             case "workcal.btn.delete_calendar" -> "Eliminar calendario";
-            case "workcal.empty.calendars" -> "Aún no hay calendarios — pulsa \"Generar calendario 2026\" para empezar.";
+            case "workcal.empty.calendars" -> "Aún no hay calendarios — pulsa \"Generar calendario\" para empezar.";
             case "workcal.empty.holidays" -> "Selecciona un calendario para ver sus festivos.";
             case "workcal.col.year" -> "Año";
             case "workcal.col.name" -> "Nombre";
@@ -7807,7 +7807,7 @@ public final class I18n {
             case "accounting.yc.dividends" -> "To dividends";
             case "accounting.yc.losses" -> "To carried-forward losses";
             case "accounting.yc.close" -> "Close year";
-            case "accounting.yc.confirm_close" -> "Close fiscal year {y}? Posting periods of that year will be locked.";
+            case "accounting.yc.confirm_close" -> "Close fiscal year {y}? Nothing dated in that year can be changed afterwards.\n\nBefore closing, file the Q4 returns (303, 130...) and validate all its entries.\n\nThe regularization, closing and next-year opening entries will be created.";
             case "accounting.yc.closed_ok" -> "Fiscal year {y} closed.";
             case "accounting.yc.error_close" -> "Could not close the year";
             case "accounting.yc.confirm_reopen" -> "Reopen fiscal year {y}? It will be auditable.";
@@ -8076,6 +8076,7 @@ public final class I18n {
             case "accounting.source_type.BANK_MOVEMENT" -> "Bank movement";
             case "accounting.source_type.YEAR_CLOSE_REGULARIZATION" -> "Year-close regularization";
             case "accounting.source_type.YEAR_CLOSE_CLOSING" -> "Year-close entry";
+            case "accounting.source_type.YEAR_CLOSE_OPENING" -> "Year opening";
             // ---- LIQ-303 (2026-07-15) — entries of the AEAT tax filings ----
             case "accounting.source_type.TAX_LIQUIDATION" -> "VAT settlement (303)";
             case "accounting.source_type.TAX_PAYMENT" -> "Tax filing payment";
@@ -9317,7 +9318,7 @@ public final class I18n {
             case "accounting.yc.dividends" -> "A dividendos";
             case "accounting.yc.losses" -> "A resultados negativos (pérdidas)";
             case "accounting.yc.close" -> "Cerrar ejercicio";
-            case "accounting.yc.confirm_close" -> "¿Cerrar el ejercicio {y}? Se bloquearán los periodos contables de ese año.";
+            case "accounting.yc.confirm_close" -> "¿Cerrar el ejercicio {y}? Después no se podrá cambiar nada con fecha de ese año.\n\nAntes de cerrar, presenta los modelos del 4T (303, 130...) y valida todos sus asientos.\n\nSe crearán los asientos de regularización, cierre y apertura del año siguiente.";
             case "accounting.yc.closed_ok" -> "Ejercicio {y} cerrado.";
             case "accounting.yc.error_close" -> "No se pudo cerrar el ejercicio";
             case "accounting.yc.confirm_reopen" -> "¿Reabrir el ejercicio {y}? Quedará registrado en la auditoría.";
@@ -9589,6 +9590,7 @@ public final class I18n {
             case "accounting.source_type.BANK_MOVEMENT" -> "Movimiento bancario";
             case "accounting.source_type.YEAR_CLOSE_REGULARIZATION" -> "Regularización cierre";
             case "accounting.source_type.YEAR_CLOSE_CLOSING" -> "Cierre ejercicio";
+            case "accounting.source_type.YEAR_CLOSE_OPENING" -> "Apertura ejercicio";
             // ---- LIQ-303 (2026-07-15) — asientos de los modelos AEAT ----
             case "accounting.source_type.TAX_LIQUIDATION" -> "Liquidación IVA (303)";
             case "accounting.source_type.TAX_PAYMENT" -> "Pago de modelo";

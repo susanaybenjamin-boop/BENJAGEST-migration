@@ -53,17 +53,18 @@ public class ConsolidationReportService {
 
         List<Line> lines = jdbc.query("""
                 SELECT a.code AS code, MAX(a.name) AS name,
-                       COALESCE(SUM(l.debit), 0)  AS d,
-                       COALESCE(SUM(l.credit), 0) AS c
+                       COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.debit END), 0)  AS d,
+                       COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.credit END), 0) AS c
                   FROM accounting_accounts a
                   LEFT JOIN journal_entry_lines l ON l.account_id = a.id
                   LEFT JOIN journal_entries je ON je.id = l.journal_entry_id
                                               AND je.status = 'POSTED'
                                               AND je.entry_date <= ?
+                                              AND COALESCE(je.source_type, '') NOT IN ('YEAR_CLOSE_CLOSING','YEAR_CLOSE_OPENING')
                  WHERE a.company_id IN (""" + placeholders + """
                 )
                  GROUP BY a.code
-                HAVING COALESCE(SUM(l.debit), 0) <> 0 OR COALESCE(SUM(l.credit), 0) <> 0
+                HAVING COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.debit END), 0) <> 0 OR COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.credit END), 0) <> 0
                  ORDER BY a.code
                 """,
                 (rs, n) -> new Line(rs.getString("code"), rs.getString("name"),
@@ -124,20 +125,21 @@ public class ConsolidationReportService {
             eliminations = jdbc.query("""
                     SELECT c.legal_name AS company_name, a.code AS code, a.name AS name,
                            a.tercero_nif AS nif, a.tercero_type AS type,
-                           COALESCE(SUM(l.debit), 0) AS d, COALESCE(SUM(l.credit), 0) AS c
+                           COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.debit END), 0) AS d, COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.credit END), 0) AS c
                       FROM accounting_accounts a
                       JOIN companies c ON c.id = a.company_id
                       LEFT JOIN journal_entry_lines l ON l.account_id = a.id
                       LEFT JOIN journal_entries je ON je.id = l.journal_entry_id
                                                   AND je.status = 'POSTED'
                                                   AND je.entry_date <= ?
+                                                  AND COALESCE(je.source_type, '') NOT IN ('YEAR_CLOSE_CLOSING','YEAR_CLOSE_OPENING')
                      WHERE a.company_id IN (""" + memberPh + """
                     )
                        AND a.tercero_type IN ('cliente', 'proveedor')
                        AND UPPER(a.tercero_nif) IN (""" + nifPh + """
                     )
                      GROUP BY a.id, c.legal_name, a.code, a.name, a.tercero_nif, a.tercero_type
-                    HAVING COALESCE(SUM(l.debit), 0) <> 0 OR COALESCE(SUM(l.credit), 0) <> 0
+                    HAVING COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.debit END), 0) <> 0 OR COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.credit END), 0) <> 0
                      ORDER BY company_name, a.code
                     """,
                     (rs, n) -> new EliminationRow(rs.getString("company_name"), rs.getString("code"),
@@ -156,12 +158,13 @@ public class ConsolidationReportService {
         // 2) Balance consolidado: agregado por código EXCLUYENDO esas subcuentas.
         StringBuilder sql = new StringBuilder("""
                 SELECT a.code AS code, MAX(a.name) AS name,
-                       COALESCE(SUM(l.debit), 0) AS d, COALESCE(SUM(l.credit), 0) AS c
+                       COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.debit END), 0) AS d, COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.credit END), 0) AS c
                   FROM accounting_accounts a
                   LEFT JOIN journal_entry_lines l ON l.account_id = a.id
                   LEFT JOIN journal_entries je ON je.id = l.journal_entry_id
                                               AND je.status = 'POSTED'
                                               AND je.entry_date <= ?
+                                              AND COALESCE(je.source_type, '') NOT IN ('YEAR_CLOSE_CLOSING','YEAR_CLOSE_OPENING')
                  WHERE a.company_id IN (""" + memberPh + ")");
         List<Object> args = new java.util.ArrayList<>();
         args.add(java.sql.Date.valueOf(asOf));
@@ -174,7 +177,7 @@ public class ConsolidationReportService {
         }
         sql.append("""
                  GROUP BY a.code
-                HAVING COALESCE(SUM(l.debit), 0) <> 0 OR COALESCE(SUM(l.credit), 0) <> 0
+                HAVING COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.debit END), 0) <> 0 OR COALESCE(SUM(CASE WHEN je.id IS NULL THEN 0 ELSE l.credit END), 0) <> 0
                  ORDER BY a.code
                 """);
         List<Line> lines = jdbc.query(sql.toString(),
