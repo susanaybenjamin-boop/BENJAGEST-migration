@@ -7,7 +7,7 @@
 > - **❓ ¿Cuándo pasar a un programa de pago certificado?** Decisión de Benjamin (2026-10-21): BENJAGEST NO se terminará para VeriFactu ni factura electrónica; cuando sean obligatorios se contrata un programa certificado. Plan: cambiar en un **1 de enero** (no a mitad de ejercicio), con toda probabilidad el **1-ene-2028** si se confirma octubre de 2028. Antes, preparar la **exportación** de BENJAGEST (facturas, PDF, clientes, diario) y comprobar que el programa nuevo importa histórico. Hasta entonces: solo arreglos y que la contabilidad cuadre, sin funciones nuevas. Guardar copia de la BD y los PDF fuera del equipo (obligación de conservación).
 > - **❓ Correo de Google "has compartido datos con BENJAGEST" en cada login con Google.** Causa: la app OAuth (proyecto "My First Project", cliente "BENJAGEST" de escritorio, cuenta `benjagest2026@gmail.com`) está en estado **"Prueba"**, y "Publicar app" está desactivado porque faltan página principal, política de privacidad y dominio autorizado. BENJAGEST NO fuerza el consentimiento en el login (`prompt=select_account`; solo "Conectar Gmail/Calendar" usa `prompt=consent`). Decisión de Benjamin: dejarlo así y borrar el correo; se evita entrando con email + contraseña. Publicarla exigiría una web propia; no merece la pena salvo cambio de planes.
 
-> **2027-01-01 — sin publicar (0.1.92) — 111-PERIODO + NOM-ANIO + 190-NOMINAS.**
+> **2027-01-01 — v0.1.92 — 111-PERIODO + NOM-ANIO + 190-NOMINAS.**
 >
 > - **111-PERIODO**: 111, 115 y 349 salen solo en los trimestres (o meses) con algo que declarar. Cuentan las nóminas y los contratos en vigor; una ficha de empleado sin contrato no obliga.
 > - **NOM-ANIO**: selector de año en la lista de nóminas.
