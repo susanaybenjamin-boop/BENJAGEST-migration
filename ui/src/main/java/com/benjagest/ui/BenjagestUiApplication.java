@@ -3041,7 +3041,8 @@ public class BenjagestUiApplication extends Application
     /**
      * PAGO-2 — Navegación con intención. Hoy la entiende Compras
      * ({@code purchases:PENDING|PAID} → filtro de estado de pago) y
-     * Facturación ({@code billing:PENDING|...} → filtro de cobro). Se guarda
+     * Facturación ({@code billing:PENDING|...} → filtro de cobro); "ALL" solo
+     * abre la lista en todos los años, sin filtrar por cobro o pago. Se guarda
      * en el campo "pending*" que la pantalla lee y limpia al construirse.
      */
     @Override public void navigateTo(String module, String intent) {
@@ -4024,7 +4025,13 @@ public class BenjagestUiApplication extends Application
         purchaseYearFilter.getItems().add(t("list.filter.all"));
         int currentYear = java.time.LocalDate.now().getYear();
         for (int y = currentYear; y >= currentYear - 5; y--) purchaseYearFilter.getItems().add(String.valueOf(y));
-        purchaseYearFilter.getSelectionModel().selectFirst();
+        // FILTRO-ANIO — se abre en el año actual; desde el aviso de gastos en
+        // borrador, en "todos": pueden ser de años anteriores.
+        if ("DRAFT_PURCHASES".equals(pendingClientBucketType)) {
+            purchaseYearFilter.getSelectionModel().selectFirst();
+        } else {
+            purchaseYearFilter.setValue(String.valueOf(currentYear));
+        }
         purchaseYearFilter.setOnAction(ev -> reloadPurchaseInvoices());
 
         purchaseQuarterFilter = new ComboBox<>();
@@ -4062,7 +4069,9 @@ public class BenjagestUiApplication extends Application
         // Llegada con intención desde el cuadro de mando ("Pendiente de pago"):
         // aterrizamos con el filtro ya aplicado. Se consume una sola vez.
         if (pendingPurchasesPaidFilter != null) {
-            purchasePaidFilter.getSelectionModel().select(pendingPurchasesPaidFilter);
+            if (purchasePaidFilter.getItems().contains(pendingPurchasesPaidFilter)) {
+                purchasePaidFilter.getSelectionModel().select(pendingPurchasesPaidFilter);
+            }
             // El importe pendiente es histórico: si dejáramos el año actual, el
             // usuario vería menos facturas de las que suma el KPI.
             purchaseYearFilter.getSelectionModel().selectFirst();
@@ -6986,7 +6995,7 @@ public class BenjagestUiApplication extends Application
         Task<BillingBundle> task = new Task<>() {
             @Override
             protected BillingBundle call() throws Exception {
-                List<SalesInvoiceSummary> invoices = billingApiClient.listInvoices(null, null, null, 200);
+                List<SalesInvoiceSummary> invoices = currentYearInvoices();
                 List<SeriesEntry> series = billingApiClient.listSeries();
                 VerifactuConfig vfConfig = billingApiClient.getVerifactuConfig();
                 InvoiceTexts texts = billingApiClient.getInvoiceTexts();
@@ -7005,6 +7014,13 @@ public class BenjagestUiApplication extends Application
         task.setOnFailed(event -> setCenterAnimated(scroll(errorPanel(
                 t("billing.shell.load_failed")))));
         start(task, "billing-load");
+    }
+
+    /** FILTRO-ANIO — la lista de Ventas se abre en el año actual. */
+    private List<SalesInvoiceSummary> currentYearInvoices() throws Exception {
+        int year = LocalDate.now().getYear();
+        return billingApiClient.listInvoices(null, null, null, 500,
+                LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31), null);
     }
 
     private record BillingBundle(List<SalesInvoiceSummary> invoices,
@@ -7175,7 +7191,7 @@ public class BenjagestUiApplication extends Application
         Button goInvoices = new Button(t("billing.dash.go_invoices"));
         goInvoices.setOnAction(e -> {
             pendingBillingTab = "invoices";
-            showModule("billing");
+            navigateTo("billing", "ALL");
         });
         billingDashDraftWarnBox = new HBox(8, billingDashDraftWarn, goInvoices);
         billingDashDraftWarnBox.setAlignment(Pos.CENTER_LEFT);
@@ -9012,6 +9028,7 @@ public class BenjagestUiApplication extends Application
     //     lo reapunta a recargar SU holder en su sitio, sin destruir la
     //     vista con pestañas. Mismo patrón que reloadRetaProfiles para RETA.
     private Runnable laborRefresh = this::showLaborModule;
+    private static final int ALL_YEARS = com.benjagest.ui.screens.PayslipsScreen.ALL_YEARS;
     /** Año elegido en la lista de nóminas: se conserva al refrescar, no al volver a entrar. */
     private volatile int payslipsYear = java.time.LocalDate.now().getYear();
 
@@ -9037,10 +9054,12 @@ public class BenjagestUiApplication extends Application
         return new com.benjagest.ui.screens.ContractsScreen(laborApiClient, altaApiClient, this::t, this, this);
     }
 
-    private void showLaborModule() {
+    private void showLaborModule() { showLaborModule(java.time.LocalDate.now().getYear()); }
+
+    private void showLaborModule(int payrollYear) {
         // Al entrar al módulo standalone, el refresco vuelve a ser standalone.
         laborRefresh = this::loadLaborModule;
-        payslipsYear = java.time.LocalDate.now().getYear();
+        payslipsYear = payrollYear;
         loadLaborModule();
     }
 
@@ -9930,9 +9949,11 @@ public class BenjagestUiApplication extends Application
     private Runnable pendingNav(String type) {
         return switch (type) {
             case "DRAFT_JOURNAL", "UNRECONCILED_BANK" -> this::showAccountingModule;
-            case "OVERDUE_INVOICES", "VERIFACTU_ERROR", "DRAFT_SALES" -> () -> showModule("billing");
-            case "SUPPLIERS_NO_NIF", "DRAFT_PURCHASES" -> () -> showModule("purchases");
-            case "DRAFT_PAYSLIPS", "UNDELIVERED_PAYSLIPS", "LEAVE_REQUESTS" -> this::showLaborModule;
+            case "OVERDUE_INVOICES", "VERIFACTU_ERROR", "DRAFT_SALES" -> () -> navigateTo("billing", "ALL");
+            case "DRAFT_PURCHASES" -> () -> navigateTo("purchases", "ALL");
+            case "SUPPLIERS_NO_NIF" -> () -> showModule("purchases");
+            case "DRAFT_PAYSLIPS", "UNDELIVERED_PAYSLIPS" -> () -> showLaborModule(ALL_YEARS);
+            case "LEAVE_REQUESTS" -> this::showLaborModule;
             case "OVERDUE_FILINGS", "UPCOMING_FILINGS" -> this::showTaxCalendar;
             default -> null;
         };
@@ -15453,6 +15474,9 @@ public class BenjagestUiApplication extends Application
         // BUG-NAV-1 — embebido en "Mi gestión": el refresco tras un CRUD de
         // series recarga ESTE holder en su sitio, no el centro entero.
         billingRefresh = () -> loadOwnBillingIntoHolder(holder);
+        if ("DRAFT_SALES".equals(pendingClientBucketType) || "OVERDUE_INVOICES".equals(pendingClientBucketType)) {
+            pendingBillingPaymentFilter = "ALL"; // el aviso puede ser de años anteriores
+        }
         loadOwnBillingIntoHolder(holder);
         return holder;
     }
@@ -15467,7 +15491,7 @@ public class BenjagestUiApplication extends Application
         }
         Task<BillingBundle> task = new Task<>() {
             @Override protected BillingBundle call() throws Exception {
-                List<SalesInvoiceSummary> invoices = billingApiClient.listInvoices(null, null, null, 200);
+                List<SalesInvoiceSummary> invoices = currentYearInvoices();
                 List<SeriesEntry> series = billingApiClient.listSeries();
                 VerifactuConfig vfConfig = billingApiClient.getVerifactuConfig();
                 InvoiceTexts texts = billingApiClient.getInvoiceTexts();
@@ -15567,7 +15591,9 @@ public class BenjagestUiApplication extends Application
         // borraría las pestañas de la ficha). loadLaborIntoHolder es la
         // versión reusable del cargador (también lo invoca laborRefresh).
         laborRefresh = () -> loadLaborIntoHolder(holder);
-        payslipsYear = java.time.LocalDate.now().getYear();
+        payslipsYear = "DRAFT_PAYSLIPS".equals(pendingClientBucketType)
+                || "UNDELIVERED_PAYSLIPS".equals(pendingClientBucketType)
+                ? ALL_YEARS : java.time.LocalDate.now().getYear();
         loadLaborIntoHolder(holder);
         return holder;
     }

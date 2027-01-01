@@ -1760,7 +1760,9 @@ public class PayslipService {
         public List<PayslipView> list(@RequestParam(value = "year", required = false) Integer year,
                                        @RequestParam(value = "status", required = false) String status,
                                        @RequestParam(value = "employeeId", required = false) String employeeId) {
-            return service.list(year == null ? Year.now().getValue() : year, status, employeeId);
+            // Sin año = el actual; year=0 = todos los años.
+            Integer filter = year == null ? Integer.valueOf(Year.now().getValue()) : year == 0 ? null : year;
+            return service.list(filter, status, employeeId);
         }
 
         @PostMapping("/calculate")

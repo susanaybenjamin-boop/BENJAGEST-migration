@@ -139,8 +139,16 @@ public class EmployerCostScreen extends ScreenBase {
 
         // Filtros año + mes + empleado.
         int currentYear = java.time.Year.now().getValue();
+        final int allYears = 0;
         ComboBox<Integer> yearCombo = new ComboBox<>();
+        yearCombo.getItems().add(allYears);
         for (int y = currentYear; y >= currentYear - 5; y--) yearCombo.getItems().add(y);
+        yearCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(Integer y) {
+                return y == null ? "" : y == allYears ? t("list.filter.all") : String.valueOf(y);
+            }
+            @Override public Integer fromString(String s) { return null; }
+        });
         yearCombo.setValue(currentYear);
 
         ComboBox<Integer> monthCombo = new ComboBox<>();
@@ -225,7 +233,8 @@ public class EmployerCostScreen extends ScreenBase {
         table.getColumns().addAll(java.util.List.of(cPeriod, cEmp, cType, cBase, cAmt, cStatus));
 
         Runnable reload = () -> {
-            Integer y = yearCombo.getValue();
+            Integer y = yearCombo.getValue() == null || yearCombo.getValue() == allYears
+                    ? null : yearCombo.getValue();
             Integer m = monthCombo.getValue();
             String empId = empFilter.getValue() == null ? null : empFilter.getValue().id();
             Task<java.util.List<com.benjagest.ui.model.SocialSecurityContributionEntry>> tk = new Task<>() {
