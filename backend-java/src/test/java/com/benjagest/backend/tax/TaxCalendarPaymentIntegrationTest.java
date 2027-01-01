@@ -100,6 +100,28 @@ class TaxCalendarPaymentIntegrationTest {
                 + "FROM accounting_accounts WHERE company_id = ? AND code IN ('4751', ?)", id, co, expenseAccount);
     }
 
+    private Set<Integer> periods(String model) {
+        return tax.calendar(Y).stream().filter(d -> d.applies() && d.taxModelCode().equals(model))
+                .map(d -> d.periodMonth() != null ? d.periodMonth() : d.periodQuarter())
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    private String employee(boolean active) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO employees (id, company_id, full_name, active) VALUES (?, ?, 'E', ?)", id, co, active);
+        return id;
+    }
+
+    private void contract(String employee, LocalDate from, LocalDate to, String status) {
+        jdbc.update("INSERT INTO employment_contracts (id, company_id, employee_id, contract_type, start_date, "
+                + "end_date, status) VALUES (UUID(), ?, ?, 'INDEFINIDO', ?, ?, ?)", co, employee, from, to, status);
+    }
+
+    private void payslip(String employee, int month, String status) {
+        jdbc.update("INSERT INTO payslips (id, company_id, employee_id, period_year, period_month, status) "
+                + "VALUES (UUID(), ?, ?, ?, ?, ?)", co, employee, Y, month, status);
+    }
+
     private static TaxFilingService.UpsertRequest req(String model, Integer q, String status, String total) {
         return new TaxFilingService.UpsertRequest(model, Y, q, null, status, "{\"ingresos\":\"10\"}",
                 total == null ? null : new BigDecimal(total), null, null);
@@ -131,6 +153,41 @@ class TaxCalendarPaymentIntegrationTest {
         assertFalse(shown().contains("111"));
         purchase("623");
         assertTrue(shown().containsAll(Set.of("111", "190", "115", "180")));
+    }
+
+    /** El caso real: una nómina en junio pedía el 111 de los cuatro trimestres. */
+    @Test
+    void el111SoloSaleLosTrimestresConNomina() {
+        String gone = employee(false);
+        contract(gone, LocalDate.of(Y, 6, 1), LocalDate.of(Y, 6, 23), "FINISHED");
+        payslip(gone, 6, "PAID");
+        contract(employee(false), LocalDate.of(Y, 9, 18), null, "FINISHED");
+        payslip(gone, 11, "CANCELLED");
+        assertEquals(Set.of(2), periods("111"));
+        assertTrue(shown().contains("190"), "el resumen anual sí: hubo una nómina en el año");
+        assertEquals(Set.of("130-4", "190", "303-4", "390"), notices(LocalDate.of(Y + 1, 1, 10), false));
+    }
+
+    @Test
+    void unEmpleadoSinContratoNoObligaYUnoConContratoSi() {
+        String owner = employee(true);
+        assertFalse(shown().contains("111"), "la ficha del dueño para fichar no es un trabajador");
+        assertFalse(shown().contains("190"));
+        contract(owner, LocalDate.of(Y, 8, 15), null, "ACTIVE");
+        assertEquals(Set.of(3, 4), periods("111"), "aunque falten las nóminas por hacer");
+        contract(employee(true), LocalDate.of(Y - 1, 3, 1), LocalDate.of(Y, 2, 10), "ACTIVE");
+        assertEquals(Set.of(1, 3, 4), periods("111"));
+    }
+
+    @Test
+    void alquilerYProfesionalesSoloEnSuPeriodo() {
+        purchase("621");
+        assertEquals(Set.of(2), periods("115"));
+        purchase("623");
+        assertEquals(Set.of(2), periods("111"));
+        jdbc.update("INSERT INTO client_advisory_config (company_id, fiscal_period) VALUES (?, 'MONTHLY')", co);
+        assertEquals(Set.of(5), periods("111"));
+        assertEquals(12, periods("303").size());
     }
 
     @Test

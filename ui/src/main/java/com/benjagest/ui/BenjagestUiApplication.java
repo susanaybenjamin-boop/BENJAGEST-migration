@@ -9012,6 +9012,8 @@ public class BenjagestUiApplication extends Application
     //     lo reapunta a recargar SU holder en su sitio, sin destruir la
     //     vista con pestañas. Mismo patrón que reloadRetaProfiles para RETA.
     private Runnable laborRefresh = this::showLaborModule;
+    /** Año elegido en la lista de nóminas: se conserva al refrescar, no al volver a entrar. */
+    private volatile int payslipsYear = java.time.LocalDate.now().getYear();
 
     /**
      * REFRESH-AUDIT (2026-06-17) — Refresca Labor Y avisa a Contabilidad. Las
@@ -9037,13 +9039,18 @@ public class BenjagestUiApplication extends Application
 
     private void showLaborModule() {
         // Al entrar al módulo standalone, el refresco vuelve a ser standalone.
-        laborRefresh = this::showLaborModule;
+        laborRefresh = this::loadLaborModule;
+        payslipsYear = java.time.LocalDate.now().getYear();
+        loadLaborModule();
+    }
+
+    private void loadLaborModule() {
         Task<LaborBundle> task = new Task<>() {
             @Override
             protected LaborBundle call() throws Exception {
                 var employees = laborApiClient.listEmployees(true);
                 var contracts = laborApiClient.listContracts(null);
-                int year = java.time.LocalDate.now().getYear();
+                int year = payslipsYear;
                 var payslips = laborApiClient.listPayslips(year, null, null);
                 java.util.List<com.benjagest.ui.model.TimeClockEventTypeEntry> evTypes;
                 try {
@@ -9485,7 +9492,8 @@ public class BenjagestUiApplication extends Application
 
     private Node buildPayslipsTab(LaborBundle bundle) {
         return payslipsScreen().buildPayslipsTab(new com.benjagest.ui.screens.PayslipsScreen.PayrollData(
-                bundle.employees(), bundle.contracts(), bundle.payslips(), bundle.currentYear()));
+                bundle.employees(), bundle.contracts(), bundle.payslips(), bundle.currentYear(),
+                y -> payslipsYear = y));
     }
 
     /** StringConverter que traduce un código de enum con prefijo i18n ({@code prefix.CODE}). */
@@ -15559,6 +15567,7 @@ public class BenjagestUiApplication extends Application
         // borraría las pestañas de la ficha). loadLaborIntoHolder es la
         // versión reusable del cargador (también lo invoca laborRefresh).
         laborRefresh = () -> loadLaborIntoHolder(holder);
+        payslipsYear = java.time.LocalDate.now().getYear();
         loadLaborIntoHolder(holder);
         return holder;
     }
@@ -15577,7 +15586,7 @@ public class BenjagestUiApplication extends Application
             protected LaborBundle call() throws Exception {
                 var employees = laborApiClient.listEmployees(true);
                 var contracts = laborApiClient.listContracts(null);
-                int year = java.time.LocalDate.now().getYear();
+                int year = payslipsYear;
                 var payslips = laborApiClient.listPayslips(year, null, null);
                 java.util.List<com.benjagest.ui.model.TimeClockEventTypeEntry> evTypes;
                 try { evTypes = laborApiClient.listTimeClockEventTypes(true); }
