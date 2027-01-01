@@ -161,6 +161,76 @@ class Model111IntegrationTest {
         assertAmount("50.00", q1.trabajoRetencion(), "el 1T solo ve enero");
     }
 
+    /** El 190 junta las nóminas (clave A) y los profesionales (clave G), sin alquileres. */
+    @Test
+    void generate190_llevaNominasYProfesionalesYCuadraConLos111() {
+        int y = 2025; // año sin nada más, para no mezclarse con el 2T de 2026
+        jdbc.update("""
+                INSERT INTO fiscal_years (id, company_id, year_number, start_date, end_date, status)
+                VALUES (UUID(), ?, ?, '2025-01-01', '2025-12-31', 'OPEN')""", COMPANY, y);
+        for (String c : List.of("4751", "621", "623")) {
+            jdbc.update("INSERT INTO accounting_accounts (id, company_id, code, name, account_type, active) "
+                    + "VALUES (UUID(), ?, ?, ?, ?, TRUE)", COMPANY, c, c, c.startsWith("4") ? "LIABILITY" : "EXPENSE");
+        }
+        String ana = employee("Ana", " 11111111h ");
+        String anaAgain = employee("Ana", "11111111H"); // recontratada con otra ficha
+        String noNif = employee("Sin Nif", null);
+        insertPayslip(ana, y, 2, "1000.00", "20.00");
+        insertPayslip(anaAgain, y, 8, "500.00", "0.00");
+        insertPayslip(noNif, y, 8, "700.00", "0.00");
+        insertPayslip(ana, y, 3, "9999.00", "999.00");
+        jdbc.update("UPDATE payslips SET status = 'CANCELLED' WHERE employee_id = ? AND period_month = 3", ana);
+        invoice("22222222J", "623", "2025-02-10", "100.00", "15.00");
+        invoice("22222222J", "623", "2025-09-10", "200.00", "30.00");
+        invoice("22222222J", "623", "2025-10-10", "5000.00", "0.00");
+        invoice("33333333P", "621", "2025-02-10", "600.00", "114.00");
+
+        var v = aeatService.generate190(y, false);
+
+        assertEquals(List.of("A:11111111H", "A:", "G:22222222J"),
+                v.rows().stream().map(r -> r.subclave() + ":" + r.nif()).toList());
+        assertAmount("1500.00", v.rows().get(0).base(), "Ana, sus dos fichas y sin la anulada");
+        assertAmount("700.00", v.rows().get(1).base(), "sin retención también se declara");
+        assertAmount("300.00", v.rows().get(2).base(), "solo las facturas con retención");
+        assertAmount("65.00", v.totalRetenciones(), "20 + 15 + 30, sin el alquiler");
+        BigDecimal quarters = BigDecimal.ZERO, bases = BigDecimal.ZERO;
+        for (int q = 1; q <= 4; q++) {
+            var m = aeatService.generate111(y, q, false);
+            quarters = quarters.add(m.resultado());
+            bases = bases.add(m.trabajoBase()).add(m.actividadesBase());
+        }
+        assertAmount(v.totalRetenciones().toPlainString(), quarters, "los cuatro 111 suman el 190");
+        assertAmount(v.totalBase().toPlainString(), bases, "y las bases también");
+    }
+
+    private static String employee(String name, String nif) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO employees (id, company_id, full_name, tax_identifier) VALUES (?, ?, ?, ?)",
+                id, COMPANY, name, nif);
+        return id;
+    }
+
+    private static int entryNumber;
+
+    private static void invoice(String nif, String account, String date, String base, String retained) {
+        String id = UUID.randomUUID().toString(), entry = UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO purchase_invoices (id, company_id, supplier_nif, supplier_name, invoice_number,
+                        invoice_date, base_amount, total_amount)
+                VALUES (?, ?, ?, 'Proveedor', ?, ?, ?, ?)""", id, COMPANY, nif, id.substring(0, 8), date, base, base);
+        jdbc.update("""
+                INSERT INTO journal_entries (id, company_id, fiscal_year_id, entry_number, entry_date, concept,
+                       source_type, source_id, status, reviewed, auto_proposed)
+                SELECT ?, ?, id, ?, ?, 'x', 'PURCHASE_INVOICE', ?, 'POSTED', TRUE, FALSE
+                  FROM fiscal_years WHERE company_id = ? AND year_number = 2025""",
+                entry, COMPANY, ++entryNumber, date, id, COMPANY);
+        for (String[] l : new String[][]{{account, base, "0"}, {"4751", "0", retained}}) {
+            jdbc.update("INSERT INTO journal_entry_lines (id, journal_entry_id, account_id, description, debit, credit) "
+                    + "SELECT UUID(), ?, id, 'x', ?, ? FROM accounting_accounts WHERE company_id = ? AND code = ?",
+                    entry, l[1], l[2], COMPANY, l[0]);
+        }
+    }
+
     @Test
     void onPaid_generaAsiento4751contra572_porElImporteDelModelo() {
         String filing = UUID.randomUUID().toString();
