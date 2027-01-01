@@ -103,15 +103,22 @@ public class TaxLedgerService {
         return safely("liquidación", filingId, () -> createLiquidation303(f));
     }
 
-    /** Asiento de PAGO al pasar a pagado. 303 → 4750; 130 → 473; 111 → 4751. */
+    /** Modelos cuyo pago genera asiento. El 100 es del titular, no de la empresa; el
+     *  200 no, porque el cierre aún no contabiliza la deuda por el impuesto. */
+    private static final java.util.Set<String> LEDGER_MODELS =
+            java.util.Set.of("303", "130", "131", "111", "115", "123", "202");
+
+    /**
+     * Asiento de PAGO al pasar a pagado, con la fecha en que salió el dinero.
+     * 303 → 4750; 130, 131 y 202 → 473; 111, 115 y 123 → 4751.
+     */
     @Transactional
-    public String onPaid(String filingId) {
+    public String onPaid(String filingId, LocalDate paidOn) {
         Map<String, Object> f = loadFiling(filingId);
         if (f == null) return null;
         String model = String.valueOf(f.get("tax_model_code"));
-        if (!"303".equals(model) && !"130".equals(model) && !"111".equals(model)) return null;
-        // Flujo normal: se marca PAGADO ahora -> el dinero sale hoy.
-        return safely("pago", filingId, () -> createPayment(f, LocalDate.now()));
+        if (!LEDGER_MODELS.contains(model)) return null;
+        return safely("pago", filingId, () -> createPayment(f, paidOn));
     }
 
     // ====================================================================
@@ -350,8 +357,8 @@ public class TaxLedgerService {
     private static String paymentAccountCode(String model) {
         return switch (model) {
             case "303" -> "4750"; // HP acreedora por IVA
-            case "111" -> "4751"; // HP acreedora por retenciones practicadas
-            default    -> "473";  // 130: HP retenciones y pagos a cuenta (activo)
+            case "111", "115", "123" -> "4751"; // HP acreedora por retenciones practicadas
+            default    -> "473";  // 130, 131, 202: HP retenciones y pagos a cuenta (activo)
         };
     }
 
@@ -365,11 +372,11 @@ public class TaxLedgerService {
     private String paymentDebitAccount(String companyId, String model) {
         return switch (model) {
             case "303" -> accountByCode(companyId, "4750");
-            case "111" -> {
+            case "111", "115", "123" -> {
                 String a = accountByPrefix(companyId, "4751");
                 yield a != null ? a : accountByPrefix(companyId, "475");
             }
-            default -> accountByPrefix(companyId, "473"); // 130
+            default -> accountByPrefix(companyId, "473"); // 130, 131, 202
         };
     }
 

@@ -170,7 +170,7 @@ class Model111IntegrationTest {
                 VALUES (?, ?, '111', 2026, 2, 'PAID', ?)
                 """, filing, COMPANY, new BigDecimal("30.07"));
 
-        String entryId = taxLedger.onPaid(filing);
+        String entryId = taxLedger.onPaid(filing, java.time.LocalDate.now());
         assertNotNull(entryId, "onPaid debe crear el asiento de pago del 111");
 
         List<Map<String, Object>> lines = jdbc.queryForList("""

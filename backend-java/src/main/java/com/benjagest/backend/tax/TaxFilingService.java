@@ -1,5 +1,7 @@
 package com.benjagest.backend.tax;
 
+import com.benjagest.backend.accounting.FiscalYearGuardService;
+import com.benjagest.backend.aeat.TaxRegimeResolver;
 import com.benjagest.backend.auth.RequiresRole;
 import com.benjagest.backend.modules.RequiresModule;
 import com.benjagest.backend.tenant.TenantContext;
@@ -48,12 +50,17 @@ public class TaxFilingService {
     private final TenantContext tenantContext;
     /** LIQ-303: los asientos de los modelos. Antes este service no conocía la contabilidad. */
     private final TaxLedgerService taxLedger;
+    private final TaxRegimeResolver taxRegimes;
+    private final FiscalYearGuardService fiscalGuard;
 
     public TaxFilingService(JdbcTemplate jdbcTemplate, TenantContext tenantContext,
-                              TaxLedgerService taxLedger) {
+                              TaxLedgerService taxLedger, TaxRegimeResolver taxRegimes,
+                              FiscalYearGuardService fiscalGuard) {
         this.jdbcTemplate = jdbcTemplate;
         this.tenantContext = tenantContext;
         this.taxLedger = taxLedger;
+        this.taxRegimes = taxRegimes;
+        this.fiscalGuard = fiscalGuard;
     }
 
     public List<TaxModelCatalog> listCatalog() {
@@ -91,14 +98,15 @@ public class TaxFilingService {
     @Transactional
     public FilingView create(UpsertRequest req) {
         validate(req);
-        // Dedup: una declaración por empresa+modelo+periodo. Si ya existe (de
-        // cualquier estado), la devolvemos en vez de crear un duplicado — evita
+        // Dedup: una declaración por empresa+modelo+periodo. Si ya existe (salvo
+        // que esté anulada: entonces toca crear la correcta), la devolvemos en vez de crear un duplicado — evita
         // que "Nueva declaración" del mismo 303/130/… apile borradores repetidos.
         List<String> existing = jdbcTemplate.query("""
                 SELECT id FROM tax_filings
                  WHERE company_id = ? AND tax_model_code = ? AND period_year = ?
                    AND ((period_quarter IS NULL AND ? IS NULL) OR period_quarter = ?)
                    AND ((period_month IS NULL AND ? IS NULL) OR period_month = ?)
+                   AND status <> 'CANCELLED'
                  LIMIT 1
                 """, (rs, n) -> rs.getString("id"),
                 tenantContext.getCurrentCompanyId(), req.taxModelCode(), req.periodYear(),
@@ -180,7 +188,7 @@ public class TaxFilingService {
             }
             // LIQ-303 (2026-07-15): PRESENTED -> PAID contabiliza el pago.
             if ("PRESENTED".equals(curStatus) && "PAID".equals(req.status())) {
-                taxLedger.onPaid(id);
+                taxLedger.onPaid(id, LocalDate.now());
             }
             return findById(id);
         }
@@ -211,7 +219,7 @@ public class TaxFilingService {
             taxLedger.onPresented(id);
         } else if ("PAID".equals(req.status())) {
             taxLedger.onPresented(id);
-            taxLedger.onPaid(id);
+            taxLedger.onPaid(id, LocalDate.now());
         }
         return findById(id);
     }
@@ -229,50 +237,151 @@ public class TaxFilingService {
     }
 
     /**
-     * Devuelve los vencimientos teoricos del ano dado. No crea filas en
-     * tax_filings — solo enumera fechas calculadas a partir de la
-     * periodicidad. La UI los muestra como "pendiente" si no hay tax_filing
-     * presentado para ese (modelo, periodo).
+     * CAL-PAGO — Registra el pago de una declaración presentada con la fecha en
+     * que salió el dinero. El ejercicio se comprueba ANTES de marcarla: si está
+     * cerrado no se toca nada, en vez de quedar pagada sin su asiento.
+     */
+    @Transactional
+    public PaymentResult pay(String id, LocalDate date) {
+        FilingView f = findById(id);
+        if (!"PRESENTED".equals(f.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Solo se puede registrar el pago de una declaración presentada.");
+        }
+        if (!TaxModelRules.isPayable(f.taxModelCode())
+                || f.totalAmount() == null || f.totalAmount().signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Esta declaración no sale a pagar: no hay pago que registrar.");
+        }
+        if (date == null || date.isAfter(LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La fecha del pago no puede estar vacía ni ser posterior a hoy.");
+        }
+        fiscalGuard.requireOpenForDate(date, "registrar el pago del modelo");
+        jdbcTemplate.update("""
+                UPDATE tax_filings SET status = 'PAID' WHERE id = ? AND company_id = ?
+                """, id, tenantContext.getCurrentCompanyId());
+        String entryId = taxLedger.onPaid(id, date);
+        return new PaymentResult(id, "PAID", date, entryId != null);
+    }
+
+    /** Las casillas guardadas. La lista no las trae: un 347 puede ser muy grande. */
+    public FilingData data(String id) {
+        return jdbcTemplate.query("SELECT id, data FROM tax_filings WHERE id = ? AND company_id = ?",
+                (rs, n) -> new FilingData(rs.getString("id"), rs.getString("data")),
+                id, tenantContext.getCurrentCompanyId())
+                .stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Declaracion no encontrada"));
+    }
+
+    /**
+     * Vencimientos del año. Salen todos los modelos; {@code applies} dice cuáles
+     * tocan a esta empresa por su tipo y por lo que ha hecho ese año. Un modelo
+     * que ya tiene declaración nunca se oculta, aunque por tipo no tocara.
      */
     public List<DueDate> calendar(int year) {
-        List<TaxModelCatalog> models = listCatalog();
+        TaxModelRules.Profile profile = profile(year);
+        List<FilingView> filings = list(year, null, null);
         List<DueDate> out = new java.util.ArrayList<>();
-        for (TaxModelCatalog m : models) {
-            switch (m.periodicity()) {
+        for (TaxModelCatalog m : listCatalog()) {
+            boolean applies = TaxModelRules.applies(m.code(), profile);
+            if ("202".equals(m.code())) {
+                for (int month : new int[]{4, 10, 12}) out.add(due(m, year, null, month, applies, filings));
+                continue;
+            }
+            String periodicity = m.periodicity();
+            if (TaxModelRules.canBeMonthly(m.code())) {
+                periodicity = profile.monthly() ? "MONTHLY" : "QUARTERLY";
+            }
+            switch (periodicity) {
                 case "QUARTERLY" -> {
-                    for (int q = 1; q <= 4; q++) {
-                        out.add(new DueDate(m.code(), m.name(), year, q, null,
-                                computeDeadline(m.code(), year, q, null)));
-                    }
+                    for (int q = 1; q <= 4; q++) out.add(due(m, year, q, null, applies, filings));
                 }
                 case "MONTHLY" -> {
-                    for (int mm = 1; mm <= 12; mm++) {
-                        out.add(new DueDate(m.code(), m.name(), year, null, mm,
-                                computeDeadline(m.code(), year, null, mm)));
-                    }
+                    for (int mm = 1; mm <= 12; mm++) out.add(due(m, year, null, mm, applies, filings));
                 }
-                case "ANNUAL" -> out.add(new DueDate(m.code(), m.name(), year, null, null,
-                        computeDeadline(m.code(), year, null, null)));
+                case "ANNUAL" -> out.add(due(m, year, null, null, applies, filings));
                 case "BIANNUAL" -> {
-                    out.add(new DueDate(m.code(), m.name(), year, 2, null,
-                            computeDeadline(m.code(), year, 2, null)));
-                    out.add(new DueDate(m.code(), m.name(), year, 4, null,
-                            computeDeadline(m.code(), year, 4, null)));
+                    out.add(due(m, year, 2, null, applies, filings));
+                    out.add(due(m, year, 4, null, applies, filings));
                 }
-                case "AD_HOC" -> { /* 202 etc: no se genera automaticamente */ }
+                default -> { /* AD_HOC: sin periodos fijos */ }
+            }
+            // Declaraciones con otro periodo (p.ej. trimestral en un cliente que
+            // ahora es mensual): también tienen que verse.
+            for (FilingView f : filings) {
+                if (m.code().equals(f.taxModelCode()) && !"CANCELLED".equals(f.status())
+                        && out.stream().noneMatch(d -> matches(d, f))) {
+                    out.add(due(m, year, f.periodQuarter(), f.periodMonth(), true, filings));
+                }
             }
         }
         return out;
     }
 
+    private DueDate due(TaxModelCatalog m, int year, Integer quarter, Integer month,
+                         boolean applies, List<FilingView> filings) {
+        DueDate d = new DueDate(m.code(), m.name(), year, quarter, month,
+                computeDeadline(m.code(), year, quarter, month), applies,
+                TaxModelRules.isPayable(m.code()));
+        boolean hasFiling = filings.stream()
+                .anyMatch(f -> !"CANCELLED".equals(f.status()) && matches(d, f));
+        return applies || !hasFiling ? d : new DueDate(d.taxModelCode(), d.taxModelName(), year,
+                quarter, month, d.deadlineAt(), true, d.payable());
+    }
+
+    private static boolean matches(DueDate d, FilingView f) {
+        return d.taxModelCode().equals(f.taxModelCode()) && d.periodYear() == f.periodYear()
+                && java.util.Objects.equals(d.periodQuarter(), f.periodQuarter())
+                && java.util.Objects.equals(d.periodMonth(), f.periodMonth());
+    }
+
+    /** Tipo de empresa y actividad del año, para saber qué modelos le tocan. */
+    public TaxModelRules.Profile profile(int year) {
+        String companyId = tenantContext.getCurrentCompanyId();
+        String period = jdbcTemplate.query(
+                "SELECT fiscal_period FROM client_advisory_config WHERE company_id = ?",
+                rs -> rs.next() ? rs.getString("fiscal_period") : null, companyId);
+        boolean payroll = exists("""
+                SELECT EXISTS (SELECT 1 FROM employees WHERE company_id = ? AND active = TRUE)
+                    OR EXISTS (SELECT 1 FROM payslips WHERE company_id = ? AND period_year = ?
+                                  AND status <> 'CANCELLED')
+                """, companyId, companyId, year);
+        // Igual que el 111: la retención de una compra es su abono a la 4751. Si el
+        // gasto es un alquiler (621), va al 115 y no al 111.
+        String retained = """
+                SELECT EXISTS (
+                    SELECT 1 FROM journal_entries je
+                      JOIN journal_entry_lines l ON l.journal_entry_id = je.id AND l.credit > 0
+                      JOIN accounting_accounts a ON a.id = l.account_id AND a.code LIKE '4751%%'
+                     WHERE je.company_id = ? AND YEAR(je.entry_date) = ?
+                       AND je.status = 'POSTED' AND je.source_type = 'PURCHASE_INVOICE'
+                       AND %s EXISTS (
+                           SELECT 1 FROM journal_entry_lines r
+                             JOIN accounting_accounts ra ON ra.id = r.account_id AND ra.code LIKE '621%%'
+                            WHERE r.journal_entry_id = je.id AND r.debit > 0))
+                """;
+        boolean rent = exists(retained.formatted(""), companyId, year);
+        boolean professionals = exists(retained.formatted("NOT"), companyId, year);
+        boolean intracom = exists("""
+                SELECT EXISTS (SELECT 1 FROM purchase_invoices WHERE company_id = ?
+                                  AND YEAR(invoice_date) = ? AND operation_type = 'INTRACOM')
+                    OR EXISTS (SELECT 1 FROM sales_invoices WHERE company_id = ?
+                                  AND YEAR(invoice_date) = ? AND operation_type = 'INTRACOM')
+                """, companyId, year, companyId, year);
+        return new TaxModelRules.Profile(taxRegimes.resolve(companyId),
+                "MONTHLY".equalsIgnoreCase(period), payroll || professionals, rent, intracom);
+    }
+
+    private boolean exists(String sql, Object... args) {
+        Integer v = jdbcTemplate.queryForObject(sql, Integer.class, args);
+        return v != null && v > 0;
+    }
+
     /**
-     * Plazos estandar AEAT (sin festivos: el usuario ve la fecha base y
-     * decide). Para los del IVA trimestral: 20 del mes siguiente al cierre
-     * de trimestre (T4 hasta 30 de enero). 303 mensual: 30 dia mes
-     * siguiente. 390: 30-ene; 190/180: 31-ene; 347: fin de febrero.
-     */
-    /**
-     * Plazo de presentación del modelo. Es PURO (no toca estado ni BD).
+     * Plazo de presentación del modelo, ya pasado a día hábil. Es PURO (no toca
+     * estado ni BD).
      *
      * <p>{@code static} y visible en el paquete desde LIQ-130-BF: el backfill de
      * {@link TaxLedgerService} necesita esta MISMA fecha para datar el asiento de
@@ -281,43 +390,43 @@ public class TaxFilingService {
      */
     static LocalDate computeDeadline(String modelCode, int year,
                                        Integer quarter, Integer month) {
-        if (modelCode == null) return null;
-        // Resúmenes anuales: cada uno tiene su plazo (antes salían todos el
-        // 28 de febrero, un mes tarde para 390, 190 y 180).
-        if ("390".equals(modelCode)) return LocalDate.of(year + 1, Month.JANUARY, 30);
-        if ("190".equals(modelCode) || "180".equals(modelCode)) {
-            return LocalDate.of(year + 1, Month.JANUARY, 31);
+        return modelCode == null ? null
+                : TaxModelRules.nextBusinessDay(nominalDeadline(modelCode, year, quarter, month));
+    }
+
+    /** Contrastado con el calendario del contribuyente 2027 de la AEAT. */
+    private static LocalDate nominalDeadline(String modelCode, int year,
+                                              Integer quarter, Integer month) {
+        switch (modelCode) {
+            case "390": return LocalDate.of(year + 1, Month.JANUARY, 30);
+            case "190", "180", "184": return LocalDate.of(year + 1, Month.JANUARY, 31);
+            case "347": return java.time.YearMonth.of(year + 1, Month.FEBRUARY).atEndOfMonth();
+            case "720": return LocalDate.of(year + 1, Month.MARCH, 31);
+            case "100": return LocalDate.of(year + 1, Month.JUNE, 30);
+            // 25 días naturales tras los 6 meses del cierre del ejercicio
+            case "200": return LocalDate.of(year + 1, Month.JULY, 25);
+            // Pagos fraccionados: del 1 al 20 del propio abril, octubre y diciembre
+            case "202": return month == null ? null : LocalDate.of(year, month, 20);
+            default: break;
         }
-        if ("347".equals(modelCode)) return java.time.YearMonth.of(year + 1, Month.FEBRUARY).atEndOfMonth();
-        if ("100".equals(modelCode)) {
-            // Renta: campana suele cerrar a 30-jun
-            return LocalDate.of(year + 1, Month.JUNE, 30);
-        }
-        if ("200".equals(modelCode)) {
-            // IS: 25 dias naturales tras los 6 meses del cierre ejercicio
-            return LocalDate.of(year + 1, Month.JULY, 25);
-        }
-        if ("720".equals(modelCode)) {
-            return LocalDate.of(year + 1, Month.MARCH, 31);
-        }
-        // Trimestrales: T1 20-abr, T2 20-jul, T3 20-oct, T4 30-ene siguiente
+        boolean withholding = List.of("111", "115", "123").contains(modelCode);
         if (quarter != null) {
             return switch (quarter) {
                 case 1 -> LocalDate.of(year, Month.APRIL, 20);
                 case 2 -> LocalDate.of(year, Month.JULY, 20);
                 case 3 -> LocalDate.of(year, Month.OCTOBER, 20);
                 // Retenciones: el 4T acaba el 20 de enero, no el 30.
-                case 4 -> LocalDate.of(year + 1, Month.JANUARY,
-                        List.of("111", "115", "123").contains(modelCode) ? 20 : 30);
+                case 4 -> LocalDate.of(year + 1, Month.JANUARY, withholding ? 20 : 30);
                 default -> null;
             };
         }
-        // Mensuales: dia 30 del mes siguiente
         if (month != null) {
-            return month == 12
-                    ? LocalDate.of(year + 1, Month.JANUARY, 30)
-                    : LocalDate.of(year, month, 1).plusMonths(1).withDayOfMonth(
-                            Math.min(30, LocalDate.of(year, month, 1).plusMonths(1).lengthOfMonth()));
+            java.time.YearMonth next = java.time.YearMonth.of(year, month).plusMonths(1);
+            // 349: día 20, salvo diciembre (30 de enero) y julio (hasta septiembre).
+            if ("349".equals(modelCode) && month != 12) {
+                return (month == 7 ? next.plusMonths(1) : next).atDay(20);
+            }
+            return next.atDay(withholding ? 20 : Math.min(30, next.lengthOfMonth()));
         }
         return null;
     }
@@ -359,6 +468,9 @@ public class TaxFilingService {
         Timestamp ca = rs.getTimestamp("created_at");
         Timestamp ua = rs.getTimestamp("updated_at");
         java.sql.Date d = rs.getDate("deadline_at");
+        // Se calcula al leer: las guardadas antes no pasaban el fin de semana al lunes.
+        LocalDate deadline = computeDeadline(rs.getString("tax_model_code"), rs.getInt("period_year"),
+                (Integer) rs.getObject("period_quarter"), (Integer) rs.getObject("period_month"));
         return new FilingView(
                 rs.getString("id"),
                 rs.getString("tax_model_code"),
@@ -367,7 +479,7 @@ public class TaxFilingService {
                 (Integer) rs.getObject("period_month"),
                 rs.getString("status"),
                 rs.getBigDecimal("total_amount"),
-                d == null ? null : d.toLocalDate(),
+                deadline != null ? deadline : d == null ? null : d.toLocalDate(),
                 pres == null ? null : pres.toInstant(),
                 rs.getString("presented_by"),
                 rs.getString("csv_aeat"),
@@ -393,8 +505,18 @@ public class TaxFilingService {
 
     public record DueDate(
             String taxModelCode, String taxModelName, int periodYear,
-            Integer periodQuarter, Integer periodMonth, LocalDate deadlineAt
+            Integer periodQuarter, Integer periodMonth, LocalDate deadlineAt,
+            boolean applies, boolean payable
     ) {}
+
+    public record FilingData(String id, String data) {}
+
+    public record PayRequest(LocalDate date) {}
+
+    /** {@code entryCreated} false: pagada, pero sin asiento (la pantalla lo avisa). */
+    public record PaymentResult(String id, String status, LocalDate paidAt, boolean entryCreated) {}
+
+    public record ProfileView(String regime, boolean monthly) {}
 
     @RestController
     @RequestMapping("/api/tax")
@@ -455,6 +577,22 @@ public class TaxFilingService {
         public FilingView update(@PathVariable("id") String id,
                                   @RequestBody UpsertRequest req) {
             return service.update(id, req);
+        }
+
+        @GetMapping("/filings/{id}/data")
+        public FilingData data(@PathVariable("id") String id) {
+            return service.data(id);
+        }
+
+        @PostMapping("/filings/{id}/pay")
+        public PaymentResult pay(@PathVariable("id") String id, @RequestBody PayRequest req) {
+            return service.pay(id, req == null ? null : req.date());
+        }
+
+        @GetMapping("/profile")
+        public ProfileView profile(@RequestParam("year") int year) {
+            TaxModelRules.Profile p = service.profile(year);
+            return new ProfileView(p.regime().name(), p.monthly());
         }
 
         @DeleteMapping("/filings/{id}")

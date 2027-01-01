@@ -182,6 +182,12 @@ public class AeatExtraModelsService {
 
     @Transactional
     public Model349View generate349(int year, boolean persist) {
+        return generate349(year, 1, 12, persist);
+    }
+
+    /** El 349 se presenta por trimestres o meses: solo cuentan los de su periodo. */
+    @Transactional
+    public Model349View generate349(int year, int fromMonth, int toMonth, boolean persist) {
         String companyId = tenantContext.getCurrentCompanyId();
         Map<String, NifTotals> bySupplier = new LinkedHashMap<>();
         Map<String, NifTotals> byCustomer = new LinkedHashMap<>();
@@ -191,12 +197,12 @@ public class AeatExtraModelsService {
                 SELECT supplier_nif, supplier_name, invoice_date, base_amount
                   FROM purchase_invoices
                  WHERE company_id = ? AND operation_type = 'INTRACOM'
-                   AND YEAR(invoice_date) = ?
+                   AND YEAR(invoice_date) = ? AND MONTH(invoice_date) BETWEEN ? AND ?
                    AND status = 'POSTED'
                 """, (rs, n) -> new Object[]{
                         rs.getString("supplier_nif"), rs.getString("supplier_name"),
                         rs.getDate("invoice_date").toLocalDate(), rs.getBigDecimal("base_amount")},
-                companyId, year);
+                companyId, year, fromMonth, toMonth);
         for (Object[] r : compras) {
             String nif = (String) r[0], name = (String) r[1];
             if ((nif == null || nif.isBlank()) && (name == null || name.isBlank())) continue;
@@ -215,10 +221,11 @@ public class AeatExtraModelsService {
                   JOIN customers c ON c.id = s.customer_id
                  WHERE s.company_id = ? AND s.operation_type = 'INTRACOM'
                    AND s.status = 'VALIDATED' AND YEAR(s.invoice_date) = ?
+                   AND MONTH(s.invoice_date) BETWEEN ? AND ?
                 """, (rs, n) -> new Object[]{
                         rs.getString("name"), rs.getString("nif"),
                         rs.getDate("invoice_date").toLocalDate(), rs.getBigDecimal("base")},
-                companyId, year);
+                companyId, year, fromMonth, toMonth);
         for (Object[] r : ventas) {
             String name = (String) r[0], nif = (String) r[1];
             if (name == null || name.isBlank()) continue;

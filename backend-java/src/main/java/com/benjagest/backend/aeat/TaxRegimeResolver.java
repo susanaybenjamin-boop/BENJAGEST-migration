@@ -43,6 +43,11 @@ public class TaxRegimeResolver {
          */
         SOCIEDAD,
         /**
+         * Comunidad de bienes o sociedad civil sin objeto mercantil: no paga
+         * Impuesto de Sociedades. Presenta el 184 y cada socio declara su parte.
+         */
+        ATRIBUCION,
+        /**
          * Ficha a medio rellenar. Se trata como estimación directa (fail-open,
          * igual que hace la tarjeta del 130 del cuadro de mando) pero el
          * resultado lo marca para que la pantalla lo advierta: es una
@@ -64,7 +69,29 @@ public class TaxRegimeResolver {
         String taxRegime = jdbc.query(
                 "SELECT tax_regime FROM client_advisory_config WHERE company_id = ?",
                 rs -> rs.next() ? rs.getString("tax_regime") : null, companyId);
+        if (legalForm == null || legalForm.isBlank()) {
+            legalForm = legalFormFromNif(jdbc.query(
+                    "SELECT tax_identifier FROM companies WHERE id = ?",
+                    rs -> rs.next() ? rs.getString("tax_identifier") : null, companyId));
+        }
         return classify(legalForm, taxRegime);
+    }
+
+    /** La letra del NIF ya dice qué es la empresa. Null si no es concluyente. */
+    public static String legalFormFromNif(String nif) {
+        if (nif == null) return null;
+        String n = nif.toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+        if (n.matches("ES[A-Z0-9]{9}")) n = n.substring(2);
+        if (n.matches("\\d{8}[A-Z]") || n.matches("[XYZKLM]\\d{7}[A-Z]")) return "AUTONOMO";
+        if (!n.matches("[A-W]\\d{7}[A-Z0-9]")) return null;
+        return switch (n.charAt(0)) {
+            case 'A' -> "SA";
+            case 'B' -> "SL";
+            case 'E' -> "CB";
+            case 'F' -> "COOPERATIVA";
+            case 'J' -> "SC";
+            default -> null;
+        };
     }
 
     /**
@@ -79,14 +106,23 @@ public class TaxRegimeResolver {
     public static Regime classify(String legalForm, String taxRegime) {
         boolean regimeSet = taxRegime != null && !taxRegime.isBlank();
         boolean formSet = legalForm != null && !legalForm.isBlank();
+        boolean saysCorporateTax = "SOCIEDADES".equalsIgnoreCase(taxRegime)
+                || "SOCIEDAD".equalsIgnoreCase(taxRegime);
+
+        // La sociedad civil tributa por Sociedades si tiene objeto mercantil (lo
+        // habitual); si la ficha dice estimación directa o módulos, no lo tiene.
+        boolean civilSinObjetoMercantil = "SC".equalsIgnoreCase(legalForm) && regimeSet
+                && !"OTHER".equalsIgnoreCase(taxRegime);
+        if (("CB".equalsIgnoreCase(legalForm) || civilSinObjetoMercantil) && !saysCorporateTax) {
+            return Regime.ATRIBUCION;
+        }
 
         if (regimeSet) {
             if ("MODULOS".equalsIgnoreCase(taxRegime)
                     || "ESTIMACION_OBJETIVA".equalsIgnoreCase(taxRegime)) {
                 return Regime.MODULOS;
             }
-            if ("SOCIEDADES".equalsIgnoreCase(taxRegime)
-                    || "SOCIEDAD".equalsIgnoreCase(taxRegime)) {
+            if (saysCorporateTax) {
                 return Regime.SOCIEDAD;
             }
             if ("ESTIMACION_DIRECTA".equalsIgnoreCase(taxRegime)) {
