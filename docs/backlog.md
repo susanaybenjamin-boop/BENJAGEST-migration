@@ -7,7 +7,7 @@
 > - **❓ ¿Cuándo pasar a un programa de pago certificado?** Decisión de Benjamin (2026-10-21): BENJAGEST NO se terminará para VeriFactu ni factura electrónica; cuando sean obligatorios se contrata un programa certificado. Plan: cambiar en un **1 de enero** (no a mitad de ejercicio), con toda probabilidad el **1-ene-2028** si se confirma octubre de 2028. Antes, preparar la **exportación** de BENJAGEST (facturas, PDF, clientes, diario) y comprobar que el programa nuevo importa histórico. Hasta entonces: solo arreglos y que la contabilidad cuadre, sin funciones nuevas. Guardar copia de la BD y los PDF fuera del equipo (obligación de conservación).
 > - **❓ Correo de Google "has compartido datos con BENJAGEST" en cada login con Google.** Causa: la app OAuth (proyecto "My First Project", cliente "BENJAGEST" de escritorio, cuenta `benjagest2026@gmail.com`) está en estado **"Prueba"**, y "Publicar app" está desactivado porque faltan página principal, política de privacidad y dominio autorizado. BENJAGEST NO fuerza el consentimiento en el login (`prompt=select_account`; solo "Conectar Gmail/Calendar" usa `prompt=consent`). Decisión de Benjamin: dejarlo así y borrar el correo; se evita entrando con email + contraseña. Publicarla exigiría una web propia; no merece la pena salvo cambio de planes.
 
-> - **📋 Pendiente a 2027-01-02 (v0.1.94), sin empezar:**
+> - **📋 Pendiente a 2027-01-02 (v0.1.95), sin empezar:**
 >   - **Valores oficiales de 2027**: tramos RETA, bases de la SS e IRPF. Mientras no se carguen, usa los de 2026.
 >   - **Facturas de un año sin ejercicio** (p. ej. 2025): se guardan sin asiento y sin avisar.
 >   - **"Crear recurrente"** desde el aviso de Facturación o Compras: pone el total como base y le suma el 21 % de IVA.
@@ -18,13 +18,13 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **Última actualización: 2027-01-02 — SIN PUBLICAR (irá en la 0.1.95) — TRB-R, rediseño de Trabajos.**
+> **Última actualización: 2027-01-02 — v0.1.95 — TRB-R, rediseño de Trabajos.** Publicada; pendiente de que Benjamin la instale y confirme que vio el aviso de actualización.
 >
 > - Diseño: [`2027-01-02-trabajos-rediseno-design.md`](superpowers/specs/2027-01-02-trabajos-rediseno-design.md). La pantalla sale del archivo principal a `WorkLogsScreen`.
 > - Cifras arriba, filtro por año, cliente > mes > trabajo con subtotales, factura de cada trabajo, "Guardar y otro". Fuera de Mi gestión; sigue en el menú y en las fichas de clientes.
 > - Cambia TRB-G4 y TRB-G5 con el visto bueno de Benjamin: abre en el año en curso y el cliente muestra sus meses.
-> - **Arreglado**: editar un parte borraba los minutos del empleado; la lista no se refrescaba al borrar la factura borrador; el botón de crear tarifa decía "Nuevo trabajo".
-> - **Verificado** en la app real contra una base de prueba: alta, repetir, editar, aprobar, borrar, facturar, abrir borrador y PDF, refresco, año vacío, ES/EN y 1000 px de ancho. Suite del servidor: 380 pruebas, 0 fallos, 5 omitidas.
+> - **Arreglado**: editar un parte borraba los minutos del empleado; la lista no se refrescaba al borrar la factura borrador; el botón de crear tarifa decía "Nuevo trabajo"; la pestaña Trabajos no salía nunca en la ficha de un cliente (desde el 30-jun, `16aebe57`: filtraba por un campo que el endpoint no envía).
+> - **Verificado** en la app real contra una base de prueba: alta, repetir, editar, aprobar, borrar, facturar, abrir borrador y PDF, refresco, año vacío, ES/EN y 1000 px de ancho. Suite del servidor: 380 pruebas, 0 fallos, 5 omitidas. Con el contenido del MSI 0.1.95: arranque del servidor, tarifas, duplicar y ficha de cliente.
 
 > **Anterior: 2027-01-02 — v0.1.94 — UPD-AVISO.** Instalada y confirmada por Benjamin (*"se ha abierto bien"*). El aviso en una actualización real se verá en la próxima versión. Aviso en pantalla mientras BENJAGEST se actualiza (4 pasos, sin botones ni X).
 >
