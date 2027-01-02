@@ -1411,6 +1411,14 @@ public class AltaApiClient {
         d.gastos = numberField(j, "gastos");
         d.retenciones = numberField(j, "retenciones");
         d.pagosPrevios = numberField(j, "pagosPrevios");
+        d.hardPct = numberField(j, "hardExpensePct");
+        d.hardCap = numberField(j, "hardExpenseCap");
+        d.tipo = numberField(j, "tipo");
+        d.tipoReducido = numberField(j, "tipoReducido");
+        d.limite = numberField(j, "limiteCifraNegocios");
+        d.anioCifra = numberField(j, "anioCifraNegocios");
+        d.cifra = numberField(j, "cifraNegocios");
+        d.tipoMantenido = j.contains("\"tipoMantenido\":true");
         return d;
     }
 

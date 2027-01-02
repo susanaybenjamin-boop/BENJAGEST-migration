@@ -65,6 +65,8 @@ public final class RefreshBus {
     public static final String TOPIC_TIMECLOCK = "timeclock";
     public static final String TOPIC_LEAVE_REQUESTS = "leave_requests";
     public static final String TOPIC_PAYSLIPS = "payslips";
+    /** PAR — cambian valores legales de un año (tramos, tipos, límites). */
+    public static final String TOPIC_YEAR_PARAMS = "year_params";
 
     /**
      * Topics tras los que el plan de cuentas puede haber CAMBIADO aunque nadie

@@ -1106,137 +1106,82 @@ public class LaborApiClient {
                 .POST(HttpRequest.BodyPublishers.ofString(body)));
     }
 
-    /** Claves de los parámetros IRPF editables por año (mínimos/reducciones). */
-    public static final String[] IRPF_PARAM_KEYS = {
-            "personalMin", "personalOver65", "personalOver75",
-            "desc1", "desc2", "desc3", "desc4plus", "descUnder3",
-            "ascOver65", "ascOver75", "disability33", "disability65", "disabilityMobility",
-            "expenseDeduction", "workMax", "workThreshold1", "workThreshold2", "workFactor",
-            "workMax2", "workThreshold3", "workFactor2",
-            "moreThan2Desc", "limitRate", "limitIncomeCap"
-    };
-
-    /** Lee los parámetros (mínimos/reducciones) IRPF de un año. */
-    public java.util.Map<String, java.math.BigDecimal> getIrpfParams(int year)
-            throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/labor/irpf-params/params/" + year).GET());
-        java.util.LinkedHashMap<String, java.math.BigDecimal> m = new java.util.LinkedHashMap<>();
-        for (String k : IRPF_PARAM_KEYS) m.put(k, bigDec(r.body(), k));
-        return m;
-    }
-
-    /** Guarda los parámetros (mínimos/reducciones) IRPF de un año. */
-    public void saveIrpfParams(int year, java.util.Map<String, java.math.BigDecimal> p)
-            throws IOException, InterruptedException {
-        StringBuilder b = new StringBuilder("{");
-        boolean first = true;
-        for (String k : IRPF_PARAM_KEYS) {
-            if (!first) b.append(",");
-            first = false;
-            java.math.BigDecimal v = p.get(k);
-            b.append("\"").append(k).append("\":").append(v == null ? "null" : v.toPlainString());
-        }
-        b.append("}");
-        send(req(baseUrl + "/labor/irpf-params/params/" + year)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(b.toString())));
-    }
-
-    // ==== Parámetros IRPF por año (escala) ====
-
-    public java.util.List<Integer> listIrpfYears() throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/labor/irpf-params/years").GET());
-        java.util.List<Integer> out = new ArrayList<>();
-        Matcher m = Pattern.compile("-?\\d+").matcher(r.body());
-        while (m.find()) out.add(Integer.parseInt(m.group()));
-        return out;
-    }
-
-    /** Devuelve la escala de un año como pares [lowerLimit, rate]. */
-    public java.util.List<double[]> listIrpfBrackets(int year) throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/labor/irpf-params/brackets/" + year).GET());
-        java.util.List<double[]> out = new ArrayList<>();
-        for (String o : splitTopLevelObjects(r.body())) {
-            java.math.BigDecimal lo = bigDec(o, "lowerLimit");
-            java.math.BigDecimal ra = bigDec(o, "rate");
-            out.add(new double[]{lo == null ? 0 : lo.doubleValue(), ra == null ? 0 : ra.doubleValue()});
-        }
-        return out;
-    }
-
-    public void saveIrpfBrackets(int year, java.util.List<double[]> brackets)
-            throws IOException, InterruptedException {
-        StringBuilder b = new StringBuilder("[");
-        for (int i = 0; i < brackets.size(); i++) {
-            if (i > 0) b.append(",");
-            b.append("{\"lowerLimit\":").append(brackets.get(i)[0])
-             .append(",\"rate\":").append(brackets.get(i)[1]).append("}");
-        }
-        b.append("]");
-        send(req(baseUrl + "/labor/irpf-params/brackets/" + year)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(b.toString())));
-    }
-
-    public void cloneIrpfYear(int year) throws IOException, InterruptedException {
-        send(req(baseUrl + "/labor/irpf-params/clone/" + year)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{}")));
-    }
-
-    // ==== RETA-0: tramos de cotización por año (editables, no-code) ====
-
-    public java.util.List<Integer> listRetaTramoYears() throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/reta/tramos/years").GET());
-        java.util.List<Integer> out = new ArrayList<>();
-        Matcher m = Pattern.compile("-?\\d+").matcher(r.body());
-        while (m.find()) out.add(Integer.parseInt(m.group()));
-        return out;
-    }
-
-    public java.util.List<com.benjagest.ui.model.RetaTramoEntry> listRetaTramos(int year)
-            throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/reta/tramos/" + year).GET());
-        java.util.List<com.benjagest.ui.model.RetaTramoEntry> out = new ArrayList<>();
-        for (String o : splitTopLevelObjects(r.body())) {
-            out.add(new com.benjagest.ui.model.RetaTramoEntry(
-                    textField(o, "label"),
-                    bigDec(o, "incomeMaxMonthly"),
-                    bigDec(o, "baseMin"),
-                    bigDec(o, "baseMax"),
-                    bigDec(o, "quotaMin")));
-        }
-        return out;
-    }
-
-    public void saveRetaTramos(int year, java.util.List<com.benjagest.ui.model.RetaTramoEntry> rows)
-            throws IOException, InterruptedException {
-        StringBuilder b = new StringBuilder("[");
-        for (int i = 0; i < rows.size(); i++) {
-            var tr = rows.get(i);
-            if (i > 0) b.append(",");
-            String label = tr.label() == null ? "" :
-                    tr.label().replace("\\", "\\\\").replace("\"", "\\\"");
-            b.append("{\"label\":\"").append(label).append("\",")
-             .append("\"incomeMaxMonthly\":").append(plain(tr.incomeMaxMonthly())).append(",")
-             .append("\"baseMin\":").append(plain(tr.baseMin())).append(",")
-             .append("\"baseMax\":").append(plain(tr.baseMax())).append(",")
-             .append("\"quotaMin\":").append(plain(tr.quotaMin())).append("}");
-        }
-        b.append("]");
-        send(req(baseUrl + "/reta/tramos/" + year)
-                .header("Content-Type", "application/json")
-                .PUT(HttpRequest.BodyPublishers.ofString(b.toString())));
-    }
-
-    public void cloneRetaTramos(int targetYear, int srcYear) throws IOException, InterruptedException {
-        send(req(baseUrl + "/reta/tramos/" + targetYear + "/clone-from/" + srcYear)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{}")));
-    }
-
     private static String plain(java.math.BigDecimal v) {
         return v == null ? "0" : v.toPlainString();
+    }
+
+    // ==== PAR: parámetros por año (todos los bloques, mismo formato) ====
+
+    public java.util.List<Integer> yearParamYears() throws IOException, InterruptedException {
+        HttpResponse<String> r = send(req(baseUrl + "/year-params/years").GET());
+        java.util.List<Integer> out = new ArrayList<>();
+        Matcher m = Pattern.compile("\\d+").matcher(r.body());
+        while (m.find()) out.add(Integer.parseInt(m.group()));
+        return out;
+    }
+
+    public java.util.List<com.benjagest.ui.model.YearParams.Column> yearParamColumns()
+            throws IOException, InterruptedException {
+        java.util.List<com.benjagest.ui.model.YearParams.Column> out = new ArrayList<>();
+        for (String o : splitTopLevelObjects(send(req(baseUrl + "/year-params/columns").GET()).body())) {
+            out.add(new com.benjagest.ui.model.YearParams.Column(
+                    textField(o, "block"), textField(o, "code"), textField(o, "type")));
+        }
+        return out;
+    }
+
+    public java.util.List<com.benjagest.ui.model.YearParams.Block> yearParamBlocks(int year)
+            throws IOException, InterruptedException {
+        java.util.List<com.benjagest.ui.model.YearParams.Block> out = new ArrayList<>();
+        for (String o : splitTopLevelObjects(send(req(baseUrl + "/year-params/" + year).GET()).body())) {
+            out.add(new com.benjagest.ui.model.YearParams.Block(textField(o, "code"), textField(o, "rows"),
+                    intFieldOrZero(o, "sourceYear"), boolField(o, "own")));
+        }
+        return out;
+    }
+
+    public java.util.List<java.util.Map<String, String>> yearParamRows(int year, String block,
+            java.util.List<com.benjagest.ui.model.YearParams.Column> columns)
+            throws IOException, InterruptedException {
+        java.util.List<java.util.Map<String, String>> out = new ArrayList<>();
+        HttpResponse<String> r = send(req(baseUrl + "/year-params/" + year + "/" + block).GET());
+        for (String o : splitTopLevelObjects(r.body())) {
+            java.util.Map<String, String> row = new java.util.LinkedHashMap<>();
+            for (var c : columns) {
+                String v = textField(o, c.code());
+                row.put(c.code(), v == null ? "" : v);
+            }
+            out.add(row);
+        }
+        return out;
+    }
+
+    public void saveYearParamRows(int year, String block,
+            java.util.List<com.benjagest.ui.model.YearParams.Column> columns,
+            java.util.List<java.util.Map<String, String>> rows) throws IOException, InterruptedException {
+        StringBuilder b = new StringBuilder("[");
+        for (int i = 0; i < rows.size(); i++) {
+            b.append(i == 0 ? "{" : ",{");
+            for (int j = 0; j < columns.size(); j++) {
+                if (j > 0) b.append(",");
+                String code = columns.get(j).code();
+                b.append(field(code, rows.get(i).getOrDefault(code, "")));
+            }
+            b.append("}");
+        }
+        send(req(baseUrl + "/year-params/" + year + "/" + block)
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(b.append("]").toString())));
+    }
+
+    /** Devuelve cuántos bloques se han creado en {@code year}. */
+    public int cloneYearParams(int year) throws IOException, InterruptedException {
+        HttpResponse<String> r = send(req(baseUrl + "/year-params/" + year + "/clone")
+                .POST(HttpRequest.BodyPublishers.noBody()));
+        int n = 0;
+        Matcher m = Pattern.compile("\"[A-Z0-9_]+\"").matcher(r.body());
+        while (m.find()) n++;
+        return n;
     }
 
     // ==== RETA-3: escaneo de regularización (base vs tramo por P&L real) ====
@@ -1448,44 +1393,6 @@ public class LaborApiClient {
                 .POST(HttpRequest.BodyPublishers.ofString(b.toString())));
     }
 
-    // ==== Tipos de cotización SS por año (PARAM-YEAR) ====
-
-    public java.util.List<com.benjagest.ui.model.SsRateEntry> listSsRates()
-            throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/labor/ss-rates").GET());
-        return parseObjects(r.body(), "year", o -> new com.benjagest.ui.model.SsRateEntry(
-                intFieldOrZero(o, "year"),
-                bigDec(o, "eeCommon"), bigDec(o, "eeUnemployment"),
-                bigDec(o, "eeTraining"), bigDec(o, "eeMei"),
-                bigDec(o, "erCommon"), bigDec(o, "erUnemployment"), bigDec(o, "erFogasa"),
-                bigDec(o, "erTraining"), bigDec(o, "erMei"), bigDec(o, "defaultAtEp"),
-                bigDec(o, "baseMaxMonthly"), bigDec(o, "baseMinMonthly"),
-                textField(o, "legalReference")));
-    }
-
-    public void upsertSsRate(com.benjagest.ui.model.SsRateEntry e)
-            throws IOException, InterruptedException {
-        StringBuilder b = new StringBuilder("{");
-        b.append("\"year\":").append(e.year()).append(",");
-        b.append(decField("eeCommon", e.eeCommon())).append(",");
-        b.append(decField("eeUnemployment", e.eeUnemployment())).append(",");
-        b.append(decField("eeTraining", e.eeTraining())).append(",");
-        b.append(decField("eeMei", e.eeMei())).append(",");
-        b.append(decField("erCommon", e.erCommon())).append(",");
-        b.append(decField("erUnemployment", e.erUnemployment())).append(",");
-        b.append(decField("erFogasa", e.erFogasa())).append(",");
-        b.append(decField("erTraining", e.erTraining())).append(",");
-        b.append(decField("erMei", e.erMei())).append(",");
-        b.append(decField("defaultAtEp", e.defaultAtEp())).append(",");
-        b.append(decField("baseMaxMonthly", e.baseMaxMonthly())).append(",");
-        b.append(decField("baseMinMonthly", e.baseMinMonthly())).append(",");
-        b.append(field("legalReference", e.legalReference()));
-        b.append("}");
-        send(req(baseUrl + "/labor/ss-rates")
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(b.toString())));
-    }
-
     /**
      * IRPF-VOL — Tipo de retención sugerido (mínimo legal) para un empleado y un
      * bruto anual. El editor de contrato lo muestra y avisa si la retención
@@ -1499,93 +1406,6 @@ public class LaborApiClient {
                 + "&year=" + year;
         HttpResponse<String> r = send(req(url).GET());
         return bigDec(r.body(), "rate");
-    }
-
-    // ==== Topes de indemnización por año (V127, no-code) — N3(b) ====
-
-    public java.util.List<com.benjagest.ui.model.SeveranceParamEntry> listSeveranceParams()
-            throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/labor/severance-params").GET());
-        return parseObjects(r.body(), "yearNumber", o -> new com.benjagest.ui.model.SeveranceParamEntry(
-                intFieldOrZero(o, "yearNumber"),
-                bigDec(o, "unfairDaysPerYear"), intFieldOrZero(o, "unfairCapDays"),
-                bigDec(o, "unfairPre2012DaysPerYear"), intFieldOrZero(o, "unfairPre2012CapDays"),
-                bigDec(o, "objectiveDaysPerYear"), intFieldOrZero(o, "objectiveCapDays"),
-                bigDec(o, "endContractDaysPerYear"), bigDec(o, "irpfExemptCap"),
-                textField(o, "legalReference")));
-    }
-
-    public void upsertSeveranceParam(com.benjagest.ui.model.SeveranceParamEntry e)
-            throws IOException, InterruptedException {
-        StringBuilder b = new StringBuilder("{");
-        b.append("\"yearNumber\":").append(e.yearNumber()).append(",");
-        b.append(decField("unfairDaysPerYear", e.unfairDaysPerYear())).append(",");
-        b.append("\"unfairCapDays\":").append(e.unfairCapDays()).append(",");
-        b.append(decField("unfairPre2012DaysPerYear", e.unfairPre2012DaysPerYear())).append(",");
-        b.append("\"unfairPre2012CapDays\":").append(e.unfairPre2012CapDays()).append(",");
-        b.append(decField("objectiveDaysPerYear", e.objectiveDaysPerYear())).append(",");
-        b.append("\"objectiveCapDays\":").append(e.objectiveCapDays()).append(",");
-        b.append(decField("endContractDaysPerYear", e.endContractDaysPerYear())).append(",");
-        b.append(decField("irpfExemptCap", e.irpfExemptCap())).append(",");
-        b.append(field("legalReference", e.legalReference()));
-        b.append("}");
-        send(req(baseUrl + "/labor/severance-params")
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(b.toString())));
-    }
-
-    // ==== Bases de cotización SS por GRUPO y año (V121, no-code) ====
-
-    public java.util.List<Integer> listSsGroupBaseYears() throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/labor/ss-group-bases/years").GET());
-        java.util.List<Integer> out = new ArrayList<>();
-        Matcher m = Pattern.compile("-?\\d+").matcher(r.body());
-        while (m.find()) out.add(Integer.parseInt(m.group()));
-        return out;
-    }
-
-    public java.util.List<com.benjagest.ui.model.SsGroupBaseEntry> listSsGroupBases(int year)
-            throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/labor/ss-group-bases/" + year).GET());
-        java.util.List<com.benjagest.ui.model.SsGroupBaseEntry> out = new ArrayList<>();
-        for (String o : splitTopLevelObjects(r.body())) {
-            out.add(new com.benjagest.ui.model.SsGroupBaseEntry(
-                    intFieldOrZero(o, "yearNumber"),
-                    intFieldOrZero(o, "cotizGroup"),
-                    textField(o, "label"),
-                    bigDec(o, "baseMin"),
-                    bigDec(o, "baseMax"),
-                    boolField(o, "daily"),
-                    boolField(o, "pendingValidation")));
-        }
-        return out;
-    }
-
-    public void saveSsGroupBases(int year, java.util.List<com.benjagest.ui.model.SsGroupBaseEntry> rows)
-            throws IOException, InterruptedException {
-        StringBuilder b = new StringBuilder("[");
-        for (int i = 0; i < rows.size(); i++) {
-            var g = rows.get(i);
-            if (i > 0) b.append(",");
-            String label = g.label() == null ? "" :
-                    g.label().replace("\\", "\\\\").replace("\"", "\\\"");
-            b.append("{\"cotizGroup\":").append(g.cotizGroup()).append(",")
-             .append("\"label\":\"").append(label).append("\",")
-             .append("\"baseMin\":").append(plain(g.baseMin())).append(",")
-             .append("\"baseMax\":").append(plain(g.baseMax())).append(",")
-             .append("\"daily\":").append(g.daily()).append(",")
-             .append("\"pendingValidation\":").append(g.pendingValidation()).append("}");
-        }
-        b.append("]");
-        send(req(baseUrl + "/labor/ss-group-bases/" + year)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(b.toString())));
-    }
-
-    public void cloneSsGroupBases(int targetYear) throws IOException, InterruptedException {
-        send(req(baseUrl + "/labor/ss-group-bases/clone?targetYear=" + targetYear)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{}")));
     }
 
     public com.benjagest.ui.model.PayslipEntry calculatePayslip(String employeeId, int year, int month,
