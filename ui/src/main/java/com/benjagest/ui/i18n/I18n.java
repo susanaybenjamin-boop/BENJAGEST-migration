@@ -3549,6 +3549,22 @@ public final class I18n {
             // ---- UPD-3 (2026-07-15) — la actualizacion la hace el SERVICIO ----
             case "update.service.unavailable" -> "The BENJAGEST service did not take the update. Check that it is running (services.msc), or install the .msi by hand.";
             case "update.service.timeout" -> "The service is taking too long to download. Try again later, or install the .msi by hand.";
+            // ---- UPD-AVISO (2027-01-02) — aviso mientras la app esta cerrada ----
+            case "update.notice.title" -> "Updating BENJAGEST to version {v}";
+            case "update.notice.hint" -> "Don't turn off the computer. BENJAGEST will open on its own when it finishes.";
+            case "update.notice.count" -> "Step {n} of 4 · {s} s";
+            case "update.notice.step.closing" -> "Closing the application…";
+            case "update.notice.step.stopping" -> "Stopping the service…";
+            case "update.notice.step.installing" -> "Installing the new version…";
+            case "update.notice.step.opening" -> "Opening BENJAGEST…";
+            case "update.notice.done.title" -> "Update finished";
+            case "update.notice.done.text" -> "The new version is installed. If BENJAGEST has not opened, open it from its shortcut.";
+            case "update.notice.fail.title" -> "The update was not completed";
+            case "update.notice.fail.text" -> "The installer did not finish correctly (code {code}). Open BENJAGEST and try again; if it does not open, install the .msi by hand.";
+            case "update.notice.reboot.title" -> "Restart the computer to finish";
+            case "update.notice.reboot.text" -> "The new version is installed, but Windows needs a restart to finish replacing files.";
+            case "update.notice.slow.title" -> "The update is taking too long";
+            case "update.notice.slow.text" -> "It has not confirmed that it finished. Restart the computer and open BENJAGEST; if it does not open, install the .msi by hand.";
             case "update.fail.title" -> "Could not update";
             // SUPERV - antes un fallo de red se mostraba como "you are up to date".
             case "update.unreachable.title" -> "Could not check for updates";
@@ -3918,6 +3934,22 @@ public final class I18n {
             // ---- UPD-3 (2026-07-15) — la actualizacion la hace el SERVICIO ----
             case "update.service.unavailable" -> "El servicio de BENJAGEST no ha cogido la actualización. Comprueba que está arrancado (services.msc) o instala el .msi a mano.";
             case "update.service.timeout" -> "El servicio tarda demasiado en descargar. Vuelve a intentarlo más tarde o instala el .msi a mano.";
+            // ---- UPD-AVISO (2027-01-02) — aviso mientras la app esta cerrada ----
+            case "update.notice.title" -> "Actualizando BENJAGEST a la versión {v}";
+            case "update.notice.hint" -> "No apagues el equipo. BENJAGEST se abrirá solo al terminar.";
+            case "update.notice.count" -> "Paso {n} de 4 · {s} s";
+            case "update.notice.step.closing" -> "Cerrando la aplicación…";
+            case "update.notice.step.stopping" -> "Deteniendo el servicio…";
+            case "update.notice.step.installing" -> "Instalando la nueva versión…";
+            case "update.notice.step.opening" -> "Abriendo BENJAGEST…";
+            case "update.notice.done.title" -> "Actualización terminada";
+            case "update.notice.done.text" -> "La nueva versión está instalada. Si BENJAGEST no se ha abierto, ábrelo desde su acceso directo.";
+            case "update.notice.fail.title" -> "La actualización no se ha completado";
+            case "update.notice.fail.text" -> "El instalador no ha terminado bien (código {code}). Abre BENJAGEST y vuelve a intentarlo; si no se abre, instala el .msi a mano.";
+            case "update.notice.reboot.title" -> "Reinicia el equipo para terminar";
+            case "update.notice.reboot.text" -> "La nueva versión está instalada, pero Windows necesita reiniciar para terminar de reemplazar archivos.";
+            case "update.notice.slow.title" -> "La actualización está tardando demasiado";
+            case "update.notice.slow.text" -> "No ha confirmado que haya terminado. Reinicia el equipo y abre BENJAGEST; si no se abre, instala el .msi a mano.";
             case "update.fail.title" -> "No se pudo actualizar";
             // SUPERV - antes un fallo de red se mostraba como "Estás al día",
             // que es justo lo contrario de lo que pasaba.

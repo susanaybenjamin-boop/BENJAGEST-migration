@@ -392,6 +392,9 @@ public class SystemUpdateService {
      * El helper. Extraído para poder validarlo con el parser de PowerShell sin
      * actualizar de verdad — un error de sintaxis aquí dejaría la app cerrada y
      * sin actualizar, que es justo lo que pasó hoy tres veces.
+     *
+     * <p>UPD-AVISO: los textos del log son también los PASOS del aviso en pantalla
+     * ({@code update-notice.ps1} en el UI). Si cambian aquí, cambiarlos allí.
      */
     static String buildHelperScript(Path msi, Path installDir, Path marker, Path logFile) {
         return String.join("\r\n",

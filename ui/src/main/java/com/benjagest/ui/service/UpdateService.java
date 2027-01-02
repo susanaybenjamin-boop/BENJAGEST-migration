@@ -303,6 +303,20 @@ public class UpdateService {
     }
 
     /**
+     * UPD-AVISO — Enseña el aviso de "actualizando" y espera a que se vea. Nunca
+     * lanza: sin aviso la actualización sigue igual. Fuera del hilo de JavaFX.
+     */
+    public void showUpdateNotice(String version, Path installDir, Path marker) {
+        try {
+            if (!UpdateNotice.show(version, marker, neutralWorkingDir(installDir))) {
+                System.err.println("[update] el aviso no confirmó que esté en pantalla; sigo.");
+            }
+        } catch (Exception ex) {
+            System.err.println("[update] no pude mostrar el aviso: " + ex);
+        }
+    }
+
+    /**
      * Una carpeta de trabajo para el vigía que NO esté dentro de la instalación
      * (ver UPD-3b en {@link #spawnRelauncher}). Se prefiere el temporal del
      * usuario; si no sirviera, cualquier cosa menos {@code installDir}.
