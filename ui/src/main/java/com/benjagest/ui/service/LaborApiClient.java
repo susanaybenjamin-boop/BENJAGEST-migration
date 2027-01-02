@@ -774,8 +774,11 @@ public class LaborApiClient {
                 boolField(body, "submittedToSs"), textField(body, "notes"));
     }
 
-    public RetaTramoSuggestion suggestRetaTramo(BigDecimal annualNet) throws IOException, InterruptedException {
-        HttpResponse<String> r = send(req(baseUrl + "/reta/tramos/suggest?annualNetIncome=" + annualNet.toPlainString()).GET());
+    /** Tramo para un beneficio anual sin ajustar: el backend suma las cuotas y resta los gastos genéricos. */
+    public RetaTramoSuggestion suggestRetaTramo(BigDecimal profit, BigDecimal quotas, boolean corporate)
+            throws IOException, InterruptedException {
+        HttpResponse<String> r = send(req(baseUrl + "/reta/tramos/suggest?annualNetIncome=" + profit.toPlainString()
+                + "&quotas=" + quotas.toPlainString() + "&corporate=" + corporate).GET());
         String body = r.body();
         return new RetaTramoSuggestion(
                 textField(body, "tramoLabel"),
@@ -1174,6 +1177,19 @@ public class LaborApiClient {
                 .PUT(HttpRequest.BodyPublishers.ofString(b.append("]").toString())));
     }
 
+    /** Porcentajes de retención de las facturas ese año: profesionales, nuevos profesionales y alquileres. */
+    public java.util.List<BigDecimal> invoiceRetentions(int year) throws IOException, InterruptedException {
+        java.util.List<com.benjagest.ui.model.YearParams.Column> cols = new ArrayList<>();
+        for (String c : List.of("retention_professional", "retention_new_professional", "retention_rent")) {
+            cols.add(new com.benjagest.ui.model.YearParams.Column("OTHER", c, "PERCENT"));
+        }
+        java.util.List<BigDecimal> out = new ArrayList<>();
+        for (String v : yearParamRows(year, "OTHER", cols).get(0).values()) {
+            out.add(new BigDecimal(v).stripTrailingZeros());
+        }
+        return out;
+    }
+
     /** Devuelve cuántos bloques se han creado en {@code year}. */
     public int cloneYearParams(int year) throws IOException, InterruptedException {
         HttpResponse<String> r = send(req(baseUrl + "/year-params/" + year + "/clone")
@@ -1194,9 +1210,10 @@ public class LaborApiClient {
         java.util.List<com.benjagest.ui.model.RetaRegularizationEntry> out = new ArrayList<>();
         for (String o : splitTopLevelObjects(r.body())) {
             out.add(new com.benjagest.ui.model.RetaRegularizationEntry(
-                    textField(o, "companyId"), textField(o, "companyName"),
                     textField(o, "profileId"), textField(o, "fullName"),
                     bigDec(o, "currentBase"), bigDec(o, "netIncome"),
+                    textField(o, "basis"), intFieldOrZero(o, "basisYear"), intFieldOrZero(o, "basisMonths"),
+                    bigDec(o, "profit"), bigDec(o, "quotas"), bigDec(o, "genericPct"),
                     textField(o, "tramoLabel"), bigDec(o, "baseMin"), bigDec(o, "baseMax"),
                     textField(o, "status")));
         }

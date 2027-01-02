@@ -66,7 +66,9 @@ final class YearParamsTexts {
             hint.SEVERANCE | Días por año trabajado y topes que usa el cálculo del cese. | Days per year worked and caps used when working out a termination.
             hint.MODEL130 | Pago trimestral de autónomos. El 4T va aparte porque la ley puede cambiarlo solo para ese trimestre. El tipo reducido se aplica si dos años antes se facturó menos del límite; con límite 0 no se usa. | Quarterly payment for the self-employed. Q4 is separate because the law can change it for that quarter only. The reduced rate applies when turnover two years earlier was below the limit; a limit of 0 disables it.
             hint.CORPORATE | Solo para las estimaciones de cierre: el tipo depende de lo facturado el año anterior. | Only for year-end estimates: the rate depends on the previous year's turnover.
-            hint.OTHER | Límites sueltos que usan los modelos, las facturas y las nóminas de atrasos. | Other limits used by tax forms, invoices and back-pay payslips.
+            hint.OTHER | Límites y porcentajes que usan los modelos, las facturas, las nóminas de atrasos y la revisión de autónomos. | Limits and percentages used by tax forms, invoices, back-pay payslips and the self-employed review.
+            section.OTHER.retention_professional | Retenciones en facturas | Invoice withholdings
+            section.OTHER.reta_generic_pct | Autónomos: gastos genéricos | Self-employed: generic expenses
             section.SS_RATES.ee_common | Porcentajes (trabajador y empresa) | Percentages (employee and company)
             section.SS_RATES.base_max_monthly | Topes de la base | Base caps
             section.IRPF_PARAMS.personal_min | Mínimos personales y familiares | Personal and family allowances
@@ -169,6 +171,11 @@ final class YearParamsTexts {
             col.small_rate | Pequeña empresa: tipo | Small company: rate
             col.m347_threshold | Modelo 347: declarar desde | Form 347: report from
             col.simplified_invoice_limit | Factura simplificada: importe máximo | Simplified invoice: maximum amount
+            col.retention_professional | Profesionales | Professionals
+            col.retention_new_professional | Nuevos profesionales | New professionals
+            col.retention_rent | Alquileres | Rentals
+            col.reta_generic_pct | Autónomo | Self-employed
+            col.reta_generic_corporate_pct | Autónomo societario | Company-owner self-employed
             col.arrears_irpf_rate | IRPF de los atrasos | Income tax on back pay
             m130.income | Ingresos acumulados | Accumulated income
             m130.expenses | Gastos acumulados | Accumulated expenses

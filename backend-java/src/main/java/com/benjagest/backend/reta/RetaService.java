@@ -405,116 +405,74 @@ public class RetaService {
     // ====================================================================
 
     /**
-     * Revisión RETA de la EMPRESA ACTUAL (tenant): autónomos cuya base de
-     * cotización está fuera del tramo que les corresponde por su RENDIMIENTO
-     * REAL (P&L: 7xx haber − 6xx debe, POSTED). Decisión Benjamin 2026-06-15:
-     * es POR-CLIENTE — en "Mi gestión" evalúa la propia asesoría; dentro de la
-     * ficha de un cliente, ese cliente. El roll-up de toda la cartera (para
-     * notificaciones) es {@link #scanRegularizationPortfolio(int)}.
+     * Revisión RETA de la EMPRESA ACTUAL (tenant): todos sus autónomos activos,
+     * con el rendimiento usado, su tramo y si la base está dentro. Decisión
+     * Benjamin 2026-06-15: es POR-CLIENTE — en "Mi gestión" evalúa la propia
+     * asesoría; dentro de la ficha de un cliente, ese cliente. Cómo se calcula el
+     * rendimiento: {@link RetaReview}.
      */
     public List<RegularizationAlert> scanRegularization(int year) {
-        String selfId = tenantContext.getCurrentCompanyId();
-        List<RegularizationAlert> out = new java.util.ArrayList<>();
-        evalCompanyRegularization(selfId, companyName(selfId), year, out);
-        return out;
+        return scanRegularization(year, LocalDate.now());
     }
 
-    /**
-     * Roll-up de regularización de TODA la cartera (empresa propia + clientes con
-     * parent_company_id = la asesoría). Para el centro de notificaciones/avisos,
-     * NO para "Mi gestión" (que solo muestra la gestión de la propia asesoría).
-     */
-    public List<RegularizationAlert> scanRegularizationPortfolio(int year) {
-        String selfId = tenantContext.getCurrentCompanyId();
-        List<RegularizationAlert> out = new java.util.ArrayList<>();
-        evalCompanyRegularization(selfId, companyName(selfId), year, out);
-        for (var co : jdbcTemplate.queryForList(
-                "SELECT id, COALESCE(trade_name, legal_name) AS name FROM companies "
-                + "WHERE parent_company_id = ? ORDER BY name", selfId)) {
-            evalCompanyRegularization((String) co.get("id"), (String) co.get("name"), year, out);
-        }
-        return out;
-    }
-
-    private String companyName(String companyId) {
-        return jdbcTemplate.query(
-                "SELECT COALESCE(trade_name, legal_name) AS n FROM companies WHERE id = ?",
-                (rs, n) -> rs.getString("n"), companyId).stream().findFirst().orElse("—");
-    }
-
-    /** Evalúa una empresa y añade a {@code out} los autónomos con base a revisar. */
-    private void evalCompanyRegularization(String companyId, String companyName, int year,
-                                            List<RegularizationAlert> out) {
-        java.sql.Date from = java.sql.Date.valueOf(java.time.LocalDate.of(year, 1, 1));
-        java.sql.Date to = java.sql.Date.valueOf(java.time.LocalDate.of(year, 12, 31));
+    List<RegularizationAlert> scanRegularization(int year, LocalDate today) {
+        String companyId = tenantContext.getCurrentCompanyId();
         try { ensureOwnerProfiles(companyId); } catch (Exception ignored) { /* best-effort */ }
-
         List<java.util.Map<String, Object>> profiles = jdbcTemplate.queryForList("""
-                SELECT id, full_name, current_base, expected_net_income
+                SELECT id, full_name, tax_identifier, reta_start_date, current_base, current_quota,
+                       expected_net_income
                   FROM reta_profiles
                  WHERE company_id = ? AND active = TRUE
+                 ORDER BY full_name
                 """, companyId);
-        if (profiles.isEmpty()) return;
-
-        // Rendimiento REAL de la contabilidad (P&L). Si la empresa no lleva
-        // contabilidad aquí (no vinculado), companyNet queda sin datos y se usa
-        // el rendimiento PREVISTO que la asesoría haya metido en cada perfil.
-        BigDecimal income = sumGroup(companyId, from, to, "7", true);   // ventas (haber)
-        BigDecimal expense = sumGroup(companyId, from, to, "6", false); // gastos (debe)
-        boolean hasAccounting = income.signum() != 0 || expense.signum() != 0;
-        BigDecimal companyNet = income.subtract(expense);
-
+        RetaReview review = new RetaReview(jdbcTemplate);
+        List<RegularizationAlert> out = new java.util.ArrayList<>();
         for (var p : profiles) {
-            // Rendimiento a usar: real (contabilidad) si lo hay; si no, el previsto.
-            BigDecimal effIncome = hasAccounting
-                    ? companyNet
-                    : (BigDecimal) p.get("expected_net_income");
-            if (effIncome == null) continue; // sin P&L ni previsto → no se puede evaluar
-            TramoSuggestion tr;
-            try {
-                tr = suggestTramo(year, effIncome);
-            } catch (Exception ex) {
-                continue; // sin tramos para ese año
-            }
-            BigDecimal base = (BigDecimal) p.get("current_base");
-            String fullName = (String) p.get("full_name");
+            RetaReview.Income income = review.income(companyId, p,
+                    review.companyIsTheSelfEmployed(companyId, p, profiles.size()), year, today);
+            BigDecimal base = review.baseOf(p, year, today);
+            TramoSuggestion tr = income.annual() == null ? null : suggestTramo(year, income.annual());
             String status;
-            if (base == null || base.signum() == 0) {
+            if (tr == null) {
+                status = "NO_INCOME";
+            } else if (base == null || base.signum() == 0) {
                 status = "NO_BASE";
             } else if (base.compareTo(tr.baseMinima()) < 0) {
                 status = "UNDER"; // cotiza por debajo → regularización a pagar
             } else if (base.compareTo(tr.baseMaxima()) > 0) {
                 status = "OVER";  // cotiza por encima → paga de más
             } else {
-                continue; // base dentro del tramo → OK
+                status = "OK";
             }
-            out.add(new RegularizationAlert(
-                    companyId, companyName, (String) p.get("id"), fullName,
-                    base, effIncome, tr.tramoLabel(), tr.baseMinima(), tr.baseMaxima(), status));
+            out.add(new RegularizationAlert((String) p.get("id"), (String) p.get("full_name"),
+                    base, income.annual(), income.basis().name(), income.year(), income.months(),
+                    income.profit(), income.quotas(), income.genericPct(),
+                    tr == null ? null : tr.tramoLabel(),
+                    tr == null ? null : tr.baseMinima(), tr == null ? null : tr.baseMaxima(), status));
         }
+        return out;
     }
 
-    private BigDecimal sumGroup(String companyId, java.sql.Date from, java.sql.Date to,
-                                 String accountPrefix, boolean credit) {
-        String col = credit ? "l.credit" : "l.debit";
-        BigDecimal v = jdbcTemplate.queryForObject(
-                "SELECT COALESCE(SUM(" + col + "), 0) "
-                + "  FROM journal_entry_lines l "
-                + "  JOIN journal_entries e ON e.id = l.journal_entry_id "
-                + "  JOIN accounting_accounts a ON a.id = l.account_id "
-                + " WHERE e.company_id = ? AND e.status = 'POSTED' "
-                + "   AND e.entry_date BETWEEN ? AND ? AND a.code LIKE ?"
-                + "   AND COALESCE(e.source_type, '') NOT LIKE 'YEAR_CLOSE%'",
-                BigDecimal.class, companyId, from, to, accountPrefix + "%");
-        return v == null ? BigDecimal.ZERO : v;
+    /**
+     * Tramo para un beneficio anual sin ajustar: le suma las cuotas pagadas y le
+     * resta los gastos genéricos del año antes de buscarlo.
+     */
+    public TramoSuggestion suggestFromProfit(int year, BigDecimal profit, BigDecimal quotas, boolean corporate) {
+        if (profit == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "annualNetIncome requerido");
+        }
+        return suggestTramo(year, RetaReview.computable(profit, quotas == null ? BigDecimal.ZERO : quotas,
+                new com.benjagest.backend.params.TaxYearParams(jdbcTemplate).retaGenericPct(year, corporate)));
     }
 
     public record RegularizationAlert(
-            String companyId, String companyName,
             String profileId, String fullName,
             BigDecimal currentBase, BigDecimal netIncome,
+            String basis,          // REAL | FORECAST | PREVIOUS_YEAR | EXPECTED | NONE
+            int basisYear, int basisMonths,
+            BigDecimal profit, BigDecimal quotas, BigDecimal genericPct,
             String tramoLabel, BigDecimal baseMin, BigDecimal baseMax,
-            String status // NO_BASE | UNDER | OVER
+            String status // OK | NO_INCOME | NO_BASE | UNDER | OVER
     ) {}
 
     private String blank(String v) { return v == null || v.isBlank() ? null : v.trim(); }
@@ -652,7 +610,14 @@ public class RetaService {
 
         @GetMapping("/tramos/suggest")
         public TramoSuggestion suggest(@RequestParam("annualNetIncome") BigDecimal annual,
-                                        @RequestParam(value = "year", required = false) Integer year) {
+                                        @RequestParam(value = "year", required = false) Integer year,
+                                        @RequestParam(value = "quotas", required = false) BigDecimal quotas,
+                                        @RequestParam(value = "corporate", required = false) Boolean corporate) {
+            // Con "corporate" el importe es el beneficio sin ajustar; sin él, ya es el computable.
+            if (corporate != null) {
+                return service.suggestFromProfit(year == null ? Year.now().getValue() : year,
+                        annual, quotas, corporate);
+            }
             return year == null ? service.suggestTramo(annual)
                                  : service.suggestTramo(year, annual);
         }
@@ -677,7 +642,7 @@ public class RetaService {
             return service.activityCatalog(type);
         }
 
-        // RETA-3 — escaneo de regularización (empresa propia + cartera).
+        // RETA-3 — revisión de la base de los autónomos de la empresa actual.
         @PostMapping("/regularization/scan")
         public List<RegularizationAlert> scanRegularization(
                 @RequestParam(value = "year", required = false) Integer year) {

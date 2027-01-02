@@ -20,7 +20,17 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **Última actualización: 2027-01-02 — v0.1.96 — PAR, Parámetros por año.** Publicada; pendiente de que Benjamin la instale y confirme.
+> **Última actualización: 2027-01-02 — PAR-3 y PAR-4 (para la 0.1.97).** Hecho en desarrollo, SIN publicar: falta que Benjamin lo vea.
+>
+> - **Parámetros por año solo en Configuración**, en los dos modos. Fuera de RR.HH. (queda solo el personal) y de Autónomos, que tiene "Ver tramos": abre la misma pantalla en una ventana, para no salir de la ficha.
+> - **Nuevo en "Otros límites"** (V187): retenciones de facturas (15/7/19) y gastos genéricos del autónomo (7 y 3 %). Los usan la ficha del cliente, "cargar tipos estándar", la revisión y la calculadora de tramos.
+> - **Revisión de autónomos** (`RetaReview`): beneficio + cuotas − gastos genéricos, llevado a un año entero. Año terminado, el real; en curso con 3 meses completos, previsión; con menos, el año anterior. La pantalla dice cuál usa. Antes dividía entre 12 lo ganado hasta hoy. En una sociedad usa el rendimiento previsto del perfil, no el beneficio de la empresa.
+> - **Trabajos**: la factura lleva el IVA y la retención de la ficha (antes siempre 21 %) y la ventana los enseña antes de crearla.
+> - **Arreglado**: guardar la ficha de un cliente con el IVA en blanco escribía 0 %. **Las fichas guardadas antes siguen con 0**: no se puede saber cuáles son a propósito; la ventana de Trabajos avisa.
+> - **Límites**: la cuota se toma de la cuenta 642 sin nóminas; con plantilla, como mucho la cuota del perfil por los meses.
+> - **Verificado** en la app real contra una base de prueba. Suite del servidor: 403 pruebas, 0 fallos, 5 omitidas.
+
+> **Anterior: 2027-01-02 — v0.1.96 — PAR, Parámetros por año.** Instalada y confirmada por Benjamin (*"se ha abierto bien… me gusta como ha quedado"*).
 >
 > - Diseño: [`2027-01-02-parametros-por-anio-design.md`](superpowers/specs/2027-01-02-parametros-por-anio-design.md). Una sola pantalla con 13 bloques por año y "Clonar año completo", que solo crea lo que falta. Está en Personal, en Configuración (asesoría) y, solo los tramos, en Autónomos. Sustituye a las cinco pantallas anteriores.
 > - **Un año nuevo ya no necesita actualización**: nóminas, IRPF, indemnización, 130, 347, Sociedades y factura simplificada leen sus cifras de ahí. V186 crea 2027 sin pisar lo que Benjamin metió a mano.

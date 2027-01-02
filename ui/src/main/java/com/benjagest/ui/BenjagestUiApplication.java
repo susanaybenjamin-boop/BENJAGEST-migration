@@ -9208,16 +9208,13 @@ public class BenjagestUiApplication extends Application
         TabPane timePane = laborSubPane(calendarTab, clockTab, auditTab, shiftsTab, scheduleTab, centersTab, kioskTab, cfgTab);
         TabPane absencePane = laborSubPane(leaveReqTab, leavesTab, vacationsTab);
         final TabPane[] panes = {personalPane, payrollPane, timePane, absencePane};
-        // PAR — los valores legales van en una sola pantalla, sin sub-pestañas.
-        Tab paramsTab = new Tab(t("labor.cat.params"), yearParamsScreen().build());
-        paramsTab.setGraphic(icon("fas-sliders-h"));
+        // PAR — los valores legales están en Configuración: aquí solo el personal.
 
         tabs.getTabs().addAll(
                 laborCategoryTab("labor.cat.personal", "fas-users", personalPane),
                 laborCategoryTab("labor.cat.payroll", "fas-file-invoice-dollar", payrollPane),
                 laborCategoryTab("labor.cat.time", "fas-clock", timePane),
-                laborCategoryTab("labor.cat.absences", "fas-user-injured", absencePane),
-                paramsTab);
+                laborCategoryTab("labor.cat.absences", "fas-user-injured", absencePane));
         VBox.setVgrow(tabs, Priority.ALWAYS);
 
         // Restaurar categoría + sub-pestaña activas (no perder contexto al
@@ -9689,7 +9686,7 @@ public class BenjagestUiApplication extends Application
 
 
     private void showRetaModule() {
-        // Vista consolidada (Perfiles · Tramos · Revisión), igual que en la ficha.
+        // Vista consolidada (Perfiles · Revisión), igual que en la ficha.
         setCenterAnimated(buildClientRetaTab());
     }
 
@@ -10153,9 +10150,19 @@ public class BenjagestUiApplication extends Application
         ComboBox<String> fVat = new ComboBox<>(FXCollections.observableArrayList("21", "10", "4", "0"));
         fVat.setEditable(true);
         fVat.setValue(c.defaultVatPercent() == null ? "" : c.defaultVatPercent().stripTrailingZeros().toPlainString());
-        ComboBox<String> fRetention = new ComboBox<>(FXCollections.observableArrayList("0", "7", "15", "19"));
+        ComboBox<String> fRetention = new ComboBox<>(FXCollections.observableArrayList("0"));
         fRetention.setEditable(true);
         fRetention.setValue(c.defaultRetentionPercent() == null ? "" : c.defaultRetentionPercent().stripTrailingZeros().toPlainString());
+        // Los porcentajes salen de Parámetros por año; si no llegan, se escribe a mano.
+        Task<List<java.math.BigDecimal>> retentions = new Task<>() {
+            @Override protected List<java.math.BigDecimal> call() throws Exception {
+                return laborApiClient.invoiceRetentions(java.time.Year.now().getValue());
+            }
+        };
+        retentions.setOnSucceeded(e -> retentions.getValue().stream().sorted().distinct()
+                .map(java.math.BigDecimal::toPlainString)
+                .filter(v -> !fRetention.getItems().contains(v)).forEach(fRetention.getItems()::add));
+        start(retentions, "customer-retentions");
 
         VBox root = new VBox(16);
         root.setPadding(new Insets(8));
@@ -15568,7 +15575,7 @@ public class BenjagestUiApplication extends Application
 
     /**
      * Pestaña "Autónomos (RETA)" de la ficha: TODO lo de RETA en un sitio →
-     * sub-pestañas Perfiles · Tramos por año · Revisión (regularización).
+     * sub-pestañas Perfiles · Revisión. Los tramos se ven con "Ver tramos".
      * Consolidado 2026-06-15 (antes Tramos/Revisión estaban enterrados en Laboral).
      */
     private Node buildClientRetaTab() {
@@ -15577,11 +15584,10 @@ public class BenjagestUiApplication extends Application
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         Tab profiles = new Tab(t("reta.tab.profiles"), buildRetaProfilesHolder());
         profiles.setGraphic(icon("fas-user-tie"));
-        Tab tramos = new Tab(t("labor.tab.reta_tramos"), yearParamsScreen().build("RETA"));
-        tramos.setGraphic(icon("fas-layer-group"));
-        Tab alerts = new Tab(t("labor.tab.reta_alerts"), buildRetaAlertsTab());
+        Tab alerts = new Tab(t("labor.tab.reta_alerts"));
+        alerts.setContent(buildRetaAlertsTab(alerts));
         alerts.setGraphic(icon("fas-exclamation-triangle"));
-        tabs.getTabs().addAll(profiles, tramos, alerts);
+        tabs.getTabs().addAll(profiles, alerts);
         VBox.setVgrow(tabs, Priority.ALWAYS);
         VBox box = new VBox(tabs);
         VBox.setVgrow(tabs, Priority.ALWAYS);
@@ -15593,9 +15599,34 @@ public class BenjagestUiApplication extends Application
         return new com.benjagest.ui.screens.YearParamsScreen(laborApiClient, this::t, this);
     }
 
+    /**
+     * Parámetros por año en su ventana, con los tramos de autónomos abiertos. En
+     * ventana y no navegando: así no se sale de la ficha del cliente.
+     */
+    private void showRetaTramosWindow() {
+        var screen = yearParamsScreen();
+        Stage dlg = new Stage();
+        dlg.setTitle(t("yearparams.title"));
+        dlg.initOwner(root.getScene().getWindow());
+        dlg.initModality(javafx.stage.Modality.APPLICATION_MODAL);
+        Button close = new Button(t("dialog.close"));
+        close.setOnAction(e -> { if (screen.canLeave()) dlg.close(); });
+        dlg.setOnCloseRequest(e -> { if (!screen.canLeave()) e.consume(); });
+        HBox foot = new HBox(close);
+        foot.setAlignment(Pos.CENTER_RIGHT);
+        foot.setPadding(new Insets(0, 16, 12, 16));
+        Node params = screen.build("RETA");
+        VBox.setVgrow(params, Priority.ALWAYS);
+        Scene scene = new Scene(new VBox(params, foot), 1120, 720);
+        scene.getStylesheets().addAll(root.getScene().getStylesheets());
+        dlg.setScene(scene);
+        dlg.showAndWait();
+    }
+
     /** Sub-pestaña "Perfiles" — lista + editor de autónomos (retaView async). */
     private Node buildRetaProfilesHolder() {
-        retaScreen = new com.benjagest.ui.screens.RetaProfilesScreen(laborApiClient, this::t, this);
+        retaScreen = new com.benjagest.ui.screens.RetaProfilesScreen(laborApiClient, this::t, this,
+                this::showRetaTramosWindow);
         return retaScreen.buildHolder();
     }
 
@@ -15886,15 +15917,15 @@ public class BenjagestUiApplication extends Application
      * clonar año y editar la tabla. No-code: al cambiar 2027 se edita aquí.
      */
     /**
-     * RETA-3 — Avisos de regularización: recorre la empresa actual + su cartera
-     * y marca los autónomos con la base de cotización fuera del tramo que les
-     * toca por su rendimiento real (P&L). Desde "Mi gestión" cubre toda la cartera.
+     * RETA-3 — Revisión: compara la base de cada autónomo de ESTA empresa con el
+     * tramo de su rendimiento de un año entero, y dice de dónde sale esa cifra.
      */
-    private Node buildRetaAlertsTab() {
-        VBox content = new VBox(12);
+    private Node buildRetaAlertsTab(Tab tab) {
+        VBox content = new VBox(10);
         content.setPadding(new Insets(16));
         Label hint = new Label(t("labor.retaalerts.hint"));
         hint.setWrapText(true);
+        hint.setMinHeight(Region.USE_PREF_SIZE);
         hint.getStyleClass().add("settings-hint");
 
         ComboBox<Integer> yearCombo = new ComboBox<>();
@@ -15907,29 +15938,30 @@ public class BenjagestUiApplication extends Application
         table.getStyleClass().add("data-table");
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         table.setPlaceholder(new Label(t("labor.retaalerts.empty")));
-        TableColumn<com.benjagest.ui.model.RetaRegularizationEntry, String> cCo = new TableColumn<>(t("labor.retaalerts.col.company"));
-        cCo.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().companyName()));
-        TableColumn<com.benjagest.ui.model.RetaRegularizationEntry, String> cName = new TableColumn<>(t("labor.retaalerts.col.name"));
-        cName.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().fullName()));
-        TableColumn<com.benjagest.ui.model.RetaRegularizationEntry, String> cNet = new TableColumn<>(t("labor.retaalerts.col.net"));
-        cNet.setCellValueFactory(c -> new SimpleStringProperty(money(c.getValue().netIncome())));
-        cNet.setComparator(NUMERIC_STRING_COMPARATOR);
-        TableColumn<com.benjagest.ui.model.RetaRegularizationEntry, String> cBase = new TableColumn<>(t("labor.retaalerts.col.base"));
-        cBase.setCellValueFactory(c -> new SimpleStringProperty(money(c.getValue().currentBase())));
-        cBase.setComparator(NUMERIC_STRING_COMPARATOR);
-        TableColumn<com.benjagest.ui.model.RetaRegularizationEntry, String> cTramo = new TableColumn<>(t("labor.retaalerts.col.tramo"));
-        cTramo.setCellValueFactory(c -> new SimpleStringProperty(
-                c.getValue().tramoLabel() + " (" + money(c.getValue().baseMin()) + " – " + money(c.getValue().baseMax()) + ")"));
-        TableColumn<com.benjagest.ui.model.RetaRegularizationEntry, String> cStatus = new TableColumn<>(t("labor.retaalerts.col.status"));
-        cStatus.setCellValueFactory(c -> new SimpleStringProperty(t("labor.retaalerts.status." + c.getValue().status())));
-        table.getColumns().addAll(java.util.List.of(cCo, cName, cNet, cBase, cTramo, cStatus));
+        addRetaReviewCol(table, "name", com.benjagest.ui.model.RetaRegularizationEntry::fullName, 170);
+        addRetaReviewCol(table, "net", r -> r.netIncome() == null ? "—" : money(r.netIncome()), 130)
+                .setComparator(NUMERIC_STRING_COMPARATOR);
+        addRetaReviewCol(table, "basis", this::retaBasisText, 210);
+        addRetaReviewCol(table, "base", r -> r.currentBase() == null ? "—" : money(r.currentBase()), 110)
+                .setComparator(NUMERIC_STRING_COMPARATOR);
+        addRetaReviewCol(table, "tramo", r -> r.baseMin() == null ? "—"
+                : r.tramoLabel() + " (" + money(r.baseMin()) + " – " + money(r.baseMax()) + ")", 240);
+        addRetaReviewCol(table, "status", r -> t("labor.retaalerts.status." + r.status()), 210);
 
         Label summary = new Label("");
         summary.getStyleClass().add("settings-hint");
+        // Cómo sale la cifra de la fila elegida, encima de la tabla.
+        Label detail = new Label("");
+        detail.setWrapText(true);
+        detail.setMinHeight(Region.USE_PREF_SIZE);
+        table.getSelectionModel().selectedItemProperty().addListener((o, a, r) ->
+                detail.setText(r == null ? "" : retaReviewDetail(r)));
 
+        int[] request = {0};
         Runnable scan = () -> {
             Integer y = yearCombo.getValue();
             if (y == null) return;
+            int id = ++request[0];
             summary.setText(t("panorama.loading"));
             Task<java.util.List<com.benjagest.ui.model.RetaRegularizationEntry>> tk = new Task<>() {
                 @Override protected java.util.List<com.benjagest.ui.model.RetaRegularizationEntry> call() throws Exception {
@@ -15937,34 +15969,77 @@ public class BenjagestUiApplication extends Application
                 }
             };
             tk.setOnSucceeded(ev -> {
+                if (id != request[0]) return;
                 var rows = tk.getValue();
                 table.setItems(FXCollections.observableArrayList(rows));
-                summary.setText(rows.isEmpty()
+                table.getSelectionModel().selectFirst();
+                long pending = rows.stream().filter(r -> !"OK".equals(r.status())).count();
+                summary.setText(rows.isEmpty() ? "" : pending == 0
                         ? t("labor.retaalerts.ok")
-                        : t("labor.retaalerts.count").replace("{n}", String.valueOf(rows.size())));
+                        : t("labor.retaalerts.count").replace("{n}", String.valueOf(pending)));
             });
-            tk.setOnFailed(ev -> { summary.setText(""); showError(t("labor.retaalerts.failed"),
-                    tk.getException() == null ? "" : tk.getException().getMessage()); });
-            start(tk, "reta-regularization-scan");
+            tk.setOnFailed(ev -> {
+                if (id != request[0]) return;
+                summary.setText("");
+                showError(t("labor.retaalerts.failed"),
+                        tk.getException() == null ? "" : tk.getException().getMessage());
+            });
+            start(tk, null); // sin nombre: con él, el shell descarta la petición nueva si hay otra en marcha
         };
         yearCombo.valueProperty().addListener((o, a, b) -> scan.run());
+        // Lo que se cambie en Perfiles se ve al volver a esta pestaña.
+        tab.selectedProperty().addListener((o, a, selected) -> { if (selected) scan.run(); });
         com.benjagest.ui.support.RefreshBus.subscribe(
                 com.benjagest.ui.support.RefreshBus.TOPIC_YEAR_PARAMS, scan, content);
+        com.benjagest.ui.support.RefreshBus.subscribe(
+                com.benjagest.ui.support.RefreshBus.TOPIC_JOURNAL, scan, content);
 
         Button refresh = new Button(t("labor.retaalerts.scan"));
         refresh.setGraphic(icon("fas-search-dollar"));
         refresh.getStyleClass().add("button-primary");
         refresh.setOnAction(e -> scan.run());
+        Button tramos = new Button(t("reta.action.view_tramos"));
+        tramos.setGraphic(icon("fas-layer-group"));
+        tramos.getStyleClass().add("button-secondary");
+        tramos.setOnAction(e -> showRetaTramosWindow());
 
-        HBox actions = new HBox(8, new Label(t("labor.ssrates.col.year")), yearCombo, refresh, summary);
+        HBox actions = new HBox(8, new Label(t("labor.ssrates.col.year")), yearCombo, refresh, tramos, summary);
         actions.setAlignment(Pos.CENTER_LEFT);
 
-        scan.run();
-        VBox body = new VBox(10, hint, actions, table);
+        content.getChildren().addAll(hint, actions, detail, table);
         VBox.setVgrow(table, Priority.ALWAYS);
-        content.getChildren().add(body);
-        VBox.setVgrow(body, Priority.ALWAYS);
         return content;
+    }
+
+    private TableColumn<com.benjagest.ui.model.RetaRegularizationEntry, String> addRetaReviewCol(
+            TableView<com.benjagest.ui.model.RetaRegularizationEntry> table, String key,
+            java.util.function.Function<com.benjagest.ui.model.RetaRegularizationEntry, String> value, double width) {
+        TableColumn<com.benjagest.ui.model.RetaRegularizationEntry, String> col =
+                new TableColumn<>(t("labor.retaalerts.col." + key));
+        col.setCellValueFactory(c -> new SimpleStringProperty(value.apply(c.getValue())));
+        col.setPrefWidth(width);
+        table.getColumns().add(col);
+        return col;
+    }
+
+    /** "Real de 2026", "Previsión de 2027 (4 meses)"... */
+    private String retaBasisText(com.benjagest.ui.model.RetaRegularizationEntry r) {
+        boolean partial = "REAL".equals(r.basis()) || "PREVIOUS_YEAR".equals(r.basis());
+        String key = partial && r.basisMonths() < 12 ? r.basis() + "_PARTIAL" : r.basis();
+        return t("labor.retaalerts.basis." + key)
+                .replace("{y}", String.valueOf(r.basisYear()))
+                .replace("{m}", String.valueOf(r.basisMonths()));
+    }
+
+    private String retaReviewDetail(com.benjagest.ui.model.RetaRegularizationEntry r) {
+        if (r.profit() == null) return r.fullName() + ": " + t("labor.retaalerts.detail." + r.basis());
+        return r.fullName() + ": " + t(r.basisMonths() == 12
+                        ? "labor.retaalerts.detail.full" : "labor.retaalerts.detail.partial")
+                .replace("{profit}", money(r.profit()))
+                .replace("{quotas}", money(r.quotas()))
+                .replace("{pct}", r.genericPct().stripTrailingZeros().toPlainString().replace('.', ','))
+                .replace("{m}", String.valueOf(r.basisMonths()))
+                .replace("{net}", money(r.netIncome()));
     }
 
     /**

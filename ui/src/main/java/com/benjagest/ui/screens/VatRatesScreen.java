@@ -109,7 +109,7 @@ public class VatRatesScreen extends ScreenBase {
     /**
      * Crea los tipos de IVA/IRPF estándar que falten (por código), idempotente.
      * 21/10/4 % + Exento (art. 20) + Inversión del sujeto pasivo + retenciones
-     * IRPF 15/7/19 %. Quedan elegibles en Nueva factura.
+     * IRPF con los porcentajes del año en curso (Parámetros por año). Quedan elegibles en Nueva factura.
      */
     private void loadStandardVatRates() {
         java.util.Set<String> have = new java.util.HashSet<>();
@@ -126,9 +126,9 @@ public class VatRatesScreen extends ScreenBase {
                 new Std("VAT", "SUP4", "IVA superreducido (4%)", "4", false),
                 new Std("VAT", "EXE0", "Exento de IVA (art. 20 Ley 37/1992)", "0", false),
                 new Std("VAT", "ISP0", "Inversión del sujeto pasivo (art. 84.Uno.2º)", "0", false),
-                new Std("WITHHOLDING", "IRPF15", "Retención profesionales (15%)", "15", false),
-                new Std("WITHHOLDING", "IRPF7", "Retención profesionales reducida (7%)", "7", false),
-                new Std("WITHHOLDING", "IRPF19", "Retención arrendamientos (19%)", "19", false));
+                new Std("WITHHOLDING", "IRPF15", "Retención profesionales", null, false),
+                new Std("WITHHOLDING", "IRPF7", "Retención profesionales reducida", null, false),
+                new Std("WITHHOLDING", "IRPF19", "Retención arrendamientos", null, false));
         java.util.List<Std> toCreate = new java.util.ArrayList<>();
         for (Std s : std) if (!have.contains(s.code())) toCreate.add(s);
         javafx.stage.Window win = window();
@@ -139,9 +139,13 @@ public class VatRatesScreen extends ScreenBase {
         Task<Integer> task = new Task<>() {
             @Override protected Integer call() throws Exception {
                 int n = 0;
+                java.util.List<java.math.BigDecimal> ret = new com.benjagest.ui.service.LaborApiClient()
+                        .invoiceRetentions(java.time.Year.now().getValue());
                 for (Std s : toCreate) {
-                    billingApiClient.createVatRate(s.kind(), s.code(), s.label(),
-                            new java.math.BigDecimal(s.pct()), s.def());
+                    java.math.BigDecimal pct = s.pct() != null ? new java.math.BigDecimal(s.pct())
+                            : ret.get(java.util.List.of("IRPF15", "IRPF7", "IRPF19").indexOf(s.code()));
+                    String label = s.pct() != null ? s.label() : s.label() + " (" + pct.toPlainString() + "%)";
+                    billingApiClient.createVatRate(s.kind(), s.code(), label, pct, s.def());
                     n++;
                 }
                 return n;

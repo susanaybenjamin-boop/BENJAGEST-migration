@@ -91,7 +91,11 @@ enum YearParamBlock {
 
     OTHER("tax_other_params", "year", Rows.ONE, false,
             money("m347_threshold"), money("simplified_invoice_limit"),
-            percent("arrears_irpf_rate", 3), text("legal_reference", 200));
+            percent("arrears_irpf_rate", 3),
+            percent("retention_professional", 3), percent("retention_new_professional", 3),
+            percent("retention_rent", 3),
+            percent("reta_generic_pct", 3), percent("reta_generic_corporate_pct", 3),
+            text("legal_reference", 200));
 
     /** ONE = una ficha; FIXED = filas que no se añaden ni se quitan; LIST = tramos libres. */
     enum Rows { ONE, FIXED, LIST }
