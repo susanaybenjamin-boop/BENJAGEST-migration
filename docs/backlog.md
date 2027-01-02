@@ -20,13 +20,13 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **Última actualización: 2027-01-02 — BACKUP-FALTAN, copias sin las facturas de Google Drive.** En `develop`, **sin publicar**.
+> **Última actualización: 2027-01-02 — v0.1.99 — BACKUP-FALTAN, copias sin las facturas de Google Drive.** Publicada; pendiente de que Benjamin la instale y confirme. `main` queda en la 0.1.99.
 >
 > - **Qué pasó**: las copias del 21 y el 29-dic-2026 salieron sin los PDF de `Mi unidad\CONTROL TRABAJO\FACTURAS\EMITIDAS` y constaron como correctas. El servicio no encontró la carpeta en ese momento, lo dejó en el registro y siguió. La causa de que no estuviera (Google Drive aún sin arrancar) es probable, no confirmada. No se ha visto pérdida de originales.
 > - **Ahora**: la copia se guarda igual, con `-incompleta` en el nombre, y se reintenta cada 15 minutos (también tras reiniciar). Cuando aparece la carpeta se rehace entera y sustituye a la incompleta. Tras 4 intentos fallidos avisa una vez en la campana, y luego dice "Resuelto". "Hacer ahora" también lo dice.
 > - **Además**: las incompletas no echan a las completas (12 de cada), y una copia que se rompe a medias ya no deja un fichero que parezca bueno.
 > - **Límite**: si la carpeta existe pero está vacía o con archivos de menos, no se detecta. Las copias del 21 y 29-dic no llevan la marca.
-> - **Verificado**: 6 pruebas nuevas; suite del servidor, 419 pruebas, 0 fallos, 5 omitidas; servidor y pantalla reales contra base de prueba, ES/EN. Sin probar con el Google Drive de Benjamin.
+> - **Verificado**: 6 pruebas nuevas; suite del servidor, 419 pruebas, 0 fallos, 5 omitidas; servidor y pantalla reales contra base de prueba, ES/EN. Con el contenido del MSI 0.1.99: aviso, reinicio con la copia pendiente, reintentos y copia rehecha. Sin probar con el Google Drive de Benjamin.
 
 > **Anterior: 2027-01-02 — v0.1.98 — APR, aprender de lo corregido en un gasto importado.** Publicada, instalada y **confirmada por Benjamin** (2027-01-02): abre bien y aprende con sus facturas.
 >
