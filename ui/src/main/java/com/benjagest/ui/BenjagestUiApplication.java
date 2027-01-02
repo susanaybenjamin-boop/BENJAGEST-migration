@@ -6192,10 +6192,6 @@ public class BenjagestUiApplication extends Application
         String confidence = extractField(json, "confidence");
         String hash = extractField(json, "documentSha256");
 
-        // Valores originales (para detectar si el usuario modificó)
-        String origSupplier = supplier;
-        String origVatPct = vatPct;
-
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setTitle(t("purchases.import.result_prefix") + filename);
         ButtonType acceptBt = new ButtonType(t("purchases.import.action.accept"),
@@ -6300,55 +6296,43 @@ public class BenjagestUiApplication extends Application
         // Botón "Guardar plantilla" deshabilitado si NI el extractor ni el
         // usuario han informado un NIF — sin ningún NIF no hay clave de
         // búsqueda posible.
-        final String detectedNif = (emitter == null) ? "" : emitter.trim();
         Button saveBtn = (Button) dialog.getDialogPane().lookupButton(saveTemplateBt);
-        Runnable refreshSaveEnabled = () -> {
-            String corr = emitterField.getText() == null ? "" : emitterField.getText().trim();
-            saveBtn.setDisable(detectedNif.isEmpty() && corr.isEmpty());
+        final byte[] pdfBytes = currentExtractionPdfBytes;
+        final boolean canLearn = pdfBytes != null && pdfBytes.length > 0;
+        Runnable refreshSaveEnabled = () ->
+                saveBtn.setDisable(!canLearn || isBlankOrDash(emitterField.getText()));
+        // Lo que hay en el formulario, para comparar con lo que leyó el programa.
+        java.util.function.Supplier<java.util.Map<String, String>> reviewed = () -> {
+            java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
+            m.put("supplierNif", emitterField.getText());
+            m.put("supplierName", supplierField.getText());
+            m.put("invoiceNumber", numberField.getText());
+            LocalDate d = parseDateSafe(dateField.getText());
+            m.put("invoiceDate", d == null ? null : d.toString());
+            putAmount(m, "baseAmount", baseField);
+            putAmount(m, "vatPercent", vatPctField);
+            putAmount(m, "vatAmount", vatAmtField);
+            putAmount(m, "totalAmount", totalField);
+            m.values().removeIf(this::isBlankOrDash);
+            return m;
         };
         refreshSaveEnabled.run();
         emitterField.textProperty().addListener((o, ov, nv) -> refreshSaveEnabled.run());
 
         saveBtn.addEventFilter(javafx.event.ActionEvent.ACTION, ev -> {
             ev.consume(); // no cerrar
-            // Componer rules JSON con los valores fijos. CLAVE de diseño:
-            // la plantilla se busca por el NIF que DETECTA el extractor
-            // (aunque sea el equivocado, p. ej. el LU de Amazon en vez del
-            // W español). Si el usuario corrige el NIF en el modal, ese
-            // NIF corregido se guarda como regla `emitterNif` para que
-            // futuras importaciones (que detectarán otra vez lo mismo)
-            // muestren el NIF correcto. Así la corrección sobrevive al
-            // hecho de que el extractor falle de forma consistente.
-            StringBuilder rules = new StringBuilder("{");
-            boolean first = true;
-            String sName = supplierField.getText();
-            if (sName != null && !sName.isBlank()) {
-                rules.append("\"supplierName\":\"").append(sName.replace("\"", "\\\"")).append("\"");
-                first = false;
-            }
-            String pct = vatPctField.getText();
-            if (pct != null && !pct.isBlank() && !pct.equals("—")) {
-                if (!first) rules.append(",");
-                rules.append("\"vatPercent\":\"").append(pct.trim()).append("\"");
-                first = false;
-            }
-            String correctedNif = emitterField.getText() == null ? "" : emitterField.getText().trim();
-            if (!correctedNif.isEmpty() && !correctedNif.equalsIgnoreCase(detectedNif)) {
-                if (!first) rules.append(",");
-                rules.append("\"emitterNif\":\"").append(correctedNif.replace("\"", "\\\"")).append("\"");
-            }
-            rules.append("}");
-            // Llave de búsqueda: el detectado si existe; si el extractor no
-            // detectó nada, caemos al corregido como llave (caso raro).
-            String lookupNif = detectedNif.isEmpty() ? correctedNif : detectedNif;
-            Task<Void> task = new Task<>() {
-                @Override protected Void call() throws Exception {
-                    pdfImportApi.saveTemplate(lookupNif, sName, rules.toString());
-                    return null;
+            // APR: el servidor vuelve a mirar el PDF y deduce qué se ha
+            // corregido. El botón, además, FIJA nombre y % de IVA, y el NIF
+            // aunque no esté impreso en la factura.
+            Task<com.benjagest.ui.service.PdfImportApiClient.Learned> task = new Task<>() {
+                @Override protected com.benjagest.ui.service.PdfImportApiClient.Learned call()
+                        throws Exception {
+                    return pdfImportApi.learn(pdfBytes, invoiceIndex, true, reviewed.get());
                 }
             };
             task.setOnSucceeded(e -> showInfo(t("purchases.import.template_saved.title"),
-                    t("purchases.import.template_saved.body") + " " + lookupNif));
+                    (t("purchases.import.template_saved.body")
+                            + learnedMessage(task.getValue())).trim()));
             task.setOnFailed(e -> showError(t("purchases.import.template_failed.title"),
                     t("purchases.import.template_failed.body")));
             start(task, "pdf-template-save");
@@ -6381,11 +6365,24 @@ public class BenjagestUiApplication extends Application
                         t("purchases.save.fail.missing.body"));
                 return;
             }
+            final java.util.Map<String, String> form = reviewed.get();
+            final var learned = new com.benjagest.ui.service.PdfImportApiClient.Learned[1];
             Task<com.benjagest.ui.service.PurchaseInvoiceApiClient.SaveOutcome> task = new Task<>() {
                 @Override
                 protected com.benjagest.ui.service.PurchaseInvoiceApiClient.SaveOutcome call()
                         throws Exception {
-                    return savePurchaseConfirmingDuplicates(payload);
+                    var outcome = savePurchaseConfirmingDuplicates(payload);
+                    // APR: aprender antes de cerrar, para que la siguiente
+                    // factura del lote ya salga bien. El gasto ya está guardado:
+                    // si esto falla, no se convierte en un error al guardar.
+                    if (canLearn && !outcome.possibleDuplicate() && !outcome.duplicate()) {
+                        try {
+                            learned[0] = pdfImportApi.learn(pdfBytes, invoiceIndex, false, form);
+                        } catch (Exception ex) {
+                            System.err.println("[pdf-learn] " + ex);
+                        }
+                    }
+                    return outcome;
                 }
             };
             task.setOnSucceeded(e -> {
@@ -6399,7 +6396,7 @@ public class BenjagestUiApplication extends Application
                             t("purchases.save.duplicate.body"));
                 } else {
                     showInfo(t("purchases.save.ok.title"),
-                            t("purchases.save.ok.body"));
+                            t("purchases.save.ok.body") + learnedMessage(learned[0]));
                     // El gasto generó factura + asiento contable. Avisamos
                     // a las pantallas de Compras y Diario.
                     com.benjagest.ui.support.RefreshBus.emit(
@@ -6424,6 +6421,31 @@ public class BenjagestUiApplication extends Application
         });
 
         dialog.showAndWait();
+    }
+
+    private void putAmount(java.util.Map<String, String> m, String key, TextField field) {
+        java.math.BigDecimal v = parseDecimalSafe(field.getText());
+        m.put(key, v == null ? null : v.toPlainString());
+    }
+
+    /** Qué ha aprendido el programa de las correcciones; "" si no había ninguna. */
+    private String learnedMessage(com.benjagest.ui.service.PdfImportApiClient.Learned l) {
+        if (l == null) return "";
+        StringBuilder out = new StringBuilder();
+        if (!l.learned().isEmpty()) {
+            out.append("\n\n").append(t("purchases.import.learn.done")
+                    .replace("{f}", learnedFields(l.learned())));
+        }
+        if (!l.notFound().isEmpty()) {
+            out.append("\n\n").append(t("purchases.import.learn.not_found")
+                    .replace("{f}", learnedFields(l.notFound())));
+        }
+        return out.toString();
+    }
+
+    private String learnedFields(java.util.List<String> codes) {
+        return codes.stream().map(c -> t("purchases.import.learn.field." + c))
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 
     /** Parser seguro para BigDecimal; admite coma o punto decimal y "—". */

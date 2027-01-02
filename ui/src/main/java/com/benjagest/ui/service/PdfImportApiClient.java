@@ -59,31 +59,51 @@ public class PdfImportApiClient {
         return response.body();
     }
 
+    /** Campos corregidos que se han aprendido y los que no están en el PDF (códigos). */
+    public record Learned(java.util.List<String> learned, java.util.List<String> notFound) {}
+
     /**
-     * Guarda/actualiza la plantilla por NIF de proveedor con las
-     * correcciones del usuario. El JSON se compone en la UI con los
-     * valores corregidos (supplierName y/o vatPercent fijos).
+     * Envía el PDF y lo que ha quedado en el formulario para que el programa
+     * aprenda lo corregido de ese proveedor. {@code fixed} = botón "Guardar
+     * plantilla" (fija también nombre y % de IVA).
      */
-    public void saveTemplate(String supplierNif, String supplierName, String rulesJson)
-            throws IOException, InterruptedException {
-        String body = "{"
-                + "\"supplierNif\":\"" + escape(supplierNif) + "\","
-                + "\"supplierName\":" + (supplierName == null ? "null" : "\"" + escape(supplierName) + "\"") + ","
-                + "\"rulesJson\":" + (rulesJson == null ? "null" : "\"" + escape(rulesJson) + "\"")
-                + "}";
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + "/purchases/extraction-templates"))
-                .timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body));
+    public Learned learn(byte[] pdf, int invoiceIndex, boolean fixed,
+                         java.util.Map<String, String> fields) throws IOException, InterruptedException {
+        String boundary = "----benjagest-" + UUID.randomUUID();
+        java.util.Map<String, String> all = new java.util.LinkedHashMap<>(fields);
+        all.put("invoiceIndex", String.valueOf(invoiceIndex));
+        all.put("fixed", String.valueOf(fixed));
+        java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+        for (var f : all.entrySet()) {
+            body.writeBytes(("--" + boundary + "\r\n"
+                    + "Content-Disposition: form-data; name=\"" + f.getKey() + "\"\r\n"
+                    + "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+                    + f.getValue() + "\r\n").getBytes(StandardCharsets.UTF_8));
+        }
+        body.writeBytes(("--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"factura.pdf\"\r\n"
+                + "Content-Type: application/pdf\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        body.writeBytes(pdf);
+        body.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        HttpRequest.Builder builder = HttpRequest
+                .newBuilder(URI.create(baseUrl + "/purchases/extraction-templates/learn"))
+                .timeout(Duration.ofSeconds(180))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()));
         AuthSession.get().authorize(builder);
         HttpResponse<String> r = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
         if (r.statusCode() < 200 || r.statusCode() >= 300) {
             throw new IOException("HTTP " + r.statusCode() + ": " + r.body());
         }
+        return new Learned(codes(r.body(), "learned"), codes(r.body(), "notFound"));
     }
 
-    private static String escape(String v) {
-        return com.benjagest.ui.support.Json.escape(v);
+    /** Lista de códigos de un JSON plano: "campo":["A","B"]. */
+    private static java.util.List<String> codes(String json, String field) {
+        var m = java.util.regex.Pattern.compile("\"" + field + "\"\\s*:\\s*\\[([^\\]]*)]").matcher(json);
+        if (!m.find()) return java.util.List.of();
+        return java.util.regex.Pattern.compile("\"([A-Z_]+)\"").matcher(m.group(1))
+                .results().map(x -> x.group(1)).toList();
     }
 
     private byte[] buildMultipartBody(File file, String boundary) throws IOException {
