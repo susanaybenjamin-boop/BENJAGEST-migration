@@ -18,7 +18,7 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **Última actualización: 2027-01-02 — v0.1.94 — UPD-AVISO.** Publicada; pendiente de que Benjamin la instale. Aviso en pantalla mientras BENJAGEST se actualiza (4 pasos, sin botones ni X).
+> **Última actualización: 2027-01-02 — v0.1.94 — UPD-AVISO.** Instalada y confirmada por Benjamin (*"se ha abierto bien"*). El aviso en una actualización real se verá en la próxima versión. Aviso en pantalla mientras BENJAGEST se actualiza (4 pasos, sin botones ni X).
 >
 > - Diseño: [`2027-01-02-aviso-actualizacion-design.md`](superpowers/specs/2027-01-02-aviso-actualizacion-design.md).
 > - **Se verá por primera vez en la actualización SIGUIENTE a la versión que lo incluya**: lo lanza la versión que se cierra.
