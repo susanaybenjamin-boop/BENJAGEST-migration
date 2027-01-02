@@ -20,7 +20,15 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **Última actualización: 2027-01-02 — v0.1.97 — PAR-3 y PAR-4.** Publicada; pendiente de que Benjamin la instale y confirme.
+> **Última actualización: 2027-01-02 — APR, aprender de lo corregido en un gasto importado.** En `develop`, **sin publicar** (Benjamin decide cuándo).
+>
+> - **Causa**: el botón "Guardar plantilla" solo enviaba nombre, % de IVA y NIF; el número de factura, la fecha y los importes no llegaban nunca al servidor, y sin pulsarlo no se aprendía nada. Además cada pulsación borraba lo aprendido antes, y una segunda corrección tras cambiar el NIF se guardaba donde el lector no la buscaba.
+> - **Ahora** se aprende al guardar el gasto, por empresa y proveedor. El aviso dice qué ha aprendido y qué no aparece en el PDF. De lo que cambia en cada factura se guarda dónde está (etiqueta, cabecera o sitio) y la forma del número, nunca el valor (`FieldRules`). Sin migración: va en `supplier_extraction_templates.rules`.
+> - **Frenos**: una regla solo se guarda si en la misma factura devuelve lo corregido; los importes aprendidos solo mandan si base + IVA = total (con o sin retención); un NIF corregido solo se aprende solo si está impreso en el PDF (con el botón, siempre). El % de IVA no se fija solo: se calcula con la cuota.
+> - **No se aprende**: el concepto, ni nada si se corrige a un NIF que no está en el PDF sin pulsar el botón.
+> - **Verificado** en la app real contra una base de prueba, con facturas inventadas: corregir la primera, la segunda sale bien, otro proveedor no cambia, número que no está en el PDF, botón y textos ES/EN. Suite del servidor: 414 pruebas, 0 fallos, 5 omitidas (una clase de contabilidad perdió la conexión con la carga y se repitió sola, bien). **Sin probar** con facturas reales de Benjamin ni con un escaneado de verdad (solo con texto de OCR simulado).
+
+> **Anterior: 2027-01-02 — v0.1.97 — PAR-3 y PAR-4.** Instalada y confirmada por Benjamin (*"ya está instalada, se ha abierto bien"*).
 >
 > - **Parámetros por año solo en Configuración**, en los dos modos. Fuera de RR.HH. (queda solo el personal) y de Autónomos, que tiene "Ver tramos": abre la misma pantalla en una ventana, para no salir de la ficha.
 > - **Nuevo en "Otros límites"** (V187): retenciones de facturas (15/7/19) y gastos genéricos del autónomo (7 y 3 %). Los usan la ficha del cliente, "cargar tipos estándar", la revisión y la calculadora de tramos.
