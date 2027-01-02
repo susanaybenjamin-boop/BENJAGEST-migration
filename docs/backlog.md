@@ -18,6 +18,12 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
+> **2027-01-02 — UPD-AVISO — en `develop`, SIN publicar.** Aviso en pantalla mientras BENJAGEST se actualiza (4 pasos, sin botones ni X).
+>
+> - Diseño: [`2027-01-02-aviso-actualizacion-design.md`](superpowers/specs/2027-01-02-aviso-actualizacion-design.md).
+> - **Se verá por primera vez en la actualización SIGUIENTE a la versión que lo incluya**: lo lanza la versión que se cierra.
+> - **Verificado** con la app real contra un servicio y un instalador simulados: éxito con reapertura, fallo 1603 (EN), cierre bloqueado, sin robar el foco, segunda pantalla con otra escala. **Sin verificar**: una actualización real, y los mensajes de "reinicia" (3010) y "tarda demasiado" (20 min).
+
 > **Última actualización: 2027-01-01 — v0.1.93 — FILTRO-ANIO.** Confirmada por Benjamin (*"todo correcto"*).
 >
 > - Ventas y Compras se abren en el año actual ("Limpiar" en Ventas vuelve a él). Nóminas y cuotas de la SS ya lo hacían y ganan "(todos)" (`/labor/payslips?year=0`).

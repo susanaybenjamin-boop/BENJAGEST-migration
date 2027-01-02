@@ -753,6 +753,8 @@ public class BenjagestUiApplication extends Application
             bar.progressProperty().unbind();
             detail.textProperty().unbind();
             detail.setText(t("update.progress.installing"));
+            // Ya no hay vuelta atrás: el servicio está instalando.
+            dlg.getDialogPane().lookupButton(ButtonType.CANCEL).setDisable(true);
             try {
                 // UPD-3: el servicio ya está instalando. Dejamos un vigía en NUESTRA
                 // sesión para reabrir la app al terminar — el servicio no puede
@@ -765,11 +767,22 @@ public class BenjagestUiApplication extends Application
                 // app a mano. No es motivo para abortar.
                 System.err.println("[update] no pude dejar el vigía: " + ex);
             }
-            // Cerrarse YA: mientras esta app viva, sus jar están bloqueados y
-            // msiexec aplazaría el reemplazo al reinicio (el bug de hoy).
-            com.benjagest.ui.support.WindowGeometry.save(primaryStage); // MULTIMON: antes de morir la JVM
-            javafx.application.Platform.exit();
-            System.exit(0);
+            // UPD-AVISO: el aviso tiene que verse ANTES de cerrarnos, para que no haya
+            // un hueco sin nada en pantalla. Espera acotada (unos segundos): el helper
+            // del servicio aguarda 60 s a que esta app muera. En otro hilo para no
+            // congelar la ventana.
+            Thread.ofVirtual().name("update-notice").start(() -> {
+                updateService.showUpdateNotice(info.latestVersion(),
+                        com.benjagest.ui.Launcher.installDir(),
+                        com.benjagest.ui.service.UpdateService.doneMarkerPath());
+                javafx.application.Platform.runLater(() -> {
+                    // Cerrarse YA: mientras esta app viva, sus jar están bloqueados y
+                    // msiexec aplazaría el reemplazo al reinicio (el bug de hoy).
+                    com.benjagest.ui.support.WindowGeometry.save(primaryStage); // MULTIMON: antes de morir la JVM
+                    javafx.application.Platform.exit();
+                    System.exit(0);
+                });
+            });
         });
         dl.setOnFailed(e -> {
             bar.progressProperty().unbind();
