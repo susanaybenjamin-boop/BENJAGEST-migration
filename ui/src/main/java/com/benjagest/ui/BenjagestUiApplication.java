@@ -11429,9 +11429,10 @@ public class BenjagestUiApplication extends Application
                 // Slugs ACTIVOS del cliente (best-effort): pestañas como Trabajos
                 // ('shifts', que NO está en la operativa auto-activada) solo deben
                 // mostrarse si el módulo está activo, para no dar "módulo no activo".
+                // El endpoint ya devuelve SOLO los activos y no trae el campo "active":
+                // filtrar por él los descartaba todos y la pestaña no salía nunca.
                 try {
                     activeClientModuleSlugs = settingsApiClient.listActiveCatalog().stream()
-                            .filter(com.benjagest.ui.model.CompanyModuleEntry::active)
                             .map(com.benjagest.ui.model.CompanyModuleEntry::slug)
                             .collect(java.util.stream.Collectors.toSet());
                 } catch (Exception ignored) { activeClientModuleSlugs = java.util.Set.of(); }
