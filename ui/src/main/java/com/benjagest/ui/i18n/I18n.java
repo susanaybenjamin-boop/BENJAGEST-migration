@@ -7375,7 +7375,7 @@ public final class I18n {
             case "superv.job.boe-alerts" -> "Official Gazette alerts";
             case "superv.job.update-check" -> "Update check";
             case "settings.backup.section" -> "Local database backups";
-            case "settings.backup.hint" -> "Automatic snapshot every Monday at 03:00. Includes a SQL dump and the invoice PDFs folder, zipped. The last 12 snapshots are kept and older ones are pruned.";
+            case "settings.backup.hint" -> "Automatic snapshot every Monday at 03:00. Includes a SQL dump and the invoice PDFs folder, zipped. The last 12 snapshots are kept and older ones are pruned. If an invoice folder cannot be read, the snapshot is marked \"incompleta\" and retried every 15 minutes.";
             case "settings.backup.empty" -> "No backups yet — click \"Run now\" to create the first one.";
             case "settings.backup.col.file" -> "File";
             case "settings.backup.col.size" -> "Size";
@@ -7393,6 +7393,8 @@ public final class I18n {
             case "settings.backup.run.ok" -> "Backup created";
             case "settings.backup.run.ok.body" -> "Saved at:";
             case "settings.backup.run.fail" -> "Backup failed";
+            case "settings.backup.run.incomplete" -> "Backup created without some invoices";
+            case "settings.backup.run.incomplete.body" -> "The database is saved, but the invoices in this folder could not be read:\n{folders}\n\nIf it is in the cloud (Google Drive, OneDrive, iCloud), check that the program is open. BENJAGEST will try again every 15 minutes.";
             case "list.action.multi_allocation" -> "Pay multiple";
             case "list.action.regen_journal" -> "Rebuild journal entry";
             case "list.regen_journal.ok.title" -> "Journal entry rebuilt";
@@ -8828,7 +8830,7 @@ public final class I18n {
             case "superv.job.boe-alerts" -> "Alertas BOE";
             case "superv.job.update-check" -> "Comprobación de actualizaciones";
             case "settings.backup.section" -> "Copias de seguridad locales";
-            case "settings.backup.hint" -> "Snapshot automático cada lunes a las 03:00. Incluye volcado SQL y la carpeta de PDFs de facturas, comprimido. Se conservan las últimas 12 copias y las anteriores se eliminan.";
+            case "settings.backup.hint" -> "Snapshot automático cada lunes a las 03:00. Incluye volcado SQL y la carpeta de PDFs de facturas, comprimido. Se conservan las últimas 12 copias y las anteriores se eliminan. Si no se puede leer una carpeta de facturas, la copia se marca como \"incompleta\" y se reintenta cada 15 minutos.";
             case "settings.backup.empty" -> "Aún no hay copias — pulsa \"Hacer ahora\" para crear la primera.";
             case "settings.backup.col.file" -> "Archivo";
             case "settings.backup.col.size" -> "Tamaño";
@@ -8846,6 +8848,8 @@ public final class I18n {
             case "settings.backup.run.ok" -> "Copia creada";
             case "settings.backup.run.ok.body" -> "Guardada en:";
             case "settings.backup.run.fail" -> "Falló la copia";
+            case "settings.backup.run.incomplete" -> "Copia creada sin algunas facturas";
+            case "settings.backup.run.incomplete.body" -> "La base de datos está guardada, pero no se han podido leer las facturas de esta carpeta:\n{folders}\n\nSi está en la nube (Google Drive, OneDrive, iCloud), comprueba que el programa está abierto. BENJAGEST lo volverá a intentar cada 15 minutos.";
             case "list.action.multi_allocation" -> "Cobrar varias";
             case "list.action.regen_journal" -> "Regenerar asiento";
             case "list.regen_journal.ok.title" -> "Asiento regenerado";

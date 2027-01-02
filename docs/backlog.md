@@ -20,7 +20,15 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **Última actualización: 2027-01-02 — v0.1.98 — APR, aprender de lo corregido en un gasto importado.** Publicada, instalada y **confirmada por Benjamin** (2027-01-02): abre bien y aprende con sus facturas.
+> **Última actualización: 2027-01-02 — BACKUP-FALTAN, copias sin las facturas de Google Drive.** En `develop`, **sin publicar**.
+>
+> - **Qué pasó**: las copias del 21 y el 29-dic-2026 salieron sin los PDF de `Mi unidad\CONTROL TRABAJO\FACTURAS\EMITIDAS` y constaron como correctas. El servicio no encontró la carpeta en ese momento, lo dejó en el registro y siguió. La causa de que no estuviera (Google Drive aún sin arrancar) es probable, no confirmada. No se ha visto pérdida de originales.
+> - **Ahora**: la copia se guarda igual, con `-incompleta` en el nombre, y se reintenta cada 15 minutos (también tras reiniciar). Cuando aparece la carpeta se rehace entera y sustituye a la incompleta. Tras 4 intentos fallidos avisa una vez en la campana, y luego dice "Resuelto". "Hacer ahora" también lo dice.
+> - **Además**: las incompletas no echan a las completas (12 de cada), y una copia que se rompe a medias ya no deja un fichero que parezca bueno.
+> - **Límite**: si la carpeta existe pero está vacía o con archivos de menos, no se detecta. Las copias del 21 y 29-dic no llevan la marca.
+> - **Verificado**: 6 pruebas nuevas; suite del servidor, 419 pruebas, 0 fallos, 5 omitidas; servidor y pantalla reales contra base de prueba, ES/EN. Sin probar con el Google Drive de Benjamin.
+
+> **Anterior: 2027-01-02 — v0.1.98 — APR, aprender de lo corregido en un gasto importado.** Publicada, instalada y **confirmada por Benjamin** (2027-01-02): abre bien y aprende con sus facturas.
 >
 > - **Causa**: el botón "Guardar plantilla" solo enviaba nombre, % de IVA y NIF; el número de factura, la fecha y los importes no llegaban nunca al servidor, y sin pulsarlo no se aprendía nada. Además cada pulsación borraba lo aprendido antes, y una segunda corrección tras cambiar el NIF se guardaba donde el lector no la buscaba.
 > - **Ahora** se aprende al guardar el gasto, por empresa y proveedor. El aviso dice qué ha aprendido y qué no aparece en el PDF. De lo que cambia en cada factura se guarda dónde está (etiqueta, cabecera o sitio) y la forma del número, nunca el valor (`FieldRules`). Sin migración: va en `supplier_extraction_templates.rules`.
