@@ -99,4 +99,15 @@ class WorkLogServiceIntegrationTest {
         assertEquals(450, service.update(id, request(null)).minutesWorked());
         assertEquals(300, service.update(id, request(300)).minutesWorked());
     }
+
+    @Test
+    void facturarUsaElIvaYLaRetencionDeLaFicha() {
+        assertEquals(0, new java.math.BigDecimal("21").compareTo(service.customerTaxes(CUSTOMER).vat()));
+        jdbc.update("UPDATE customers SET default_vat_percent = 10, default_retention_percent = 15 WHERE id = ?", CUSTOMER);
+        assertEquals(0, new java.math.BigDecimal("10").compareTo(service.customerTaxes(CUSTOMER).vat()));
+        assertEquals(0, new java.math.BigDecimal("15").compareTo(service.customerTaxes(CUSTOMER).retention()));
+        jdbc.update("UPDATE customers SET vat_exempt = TRUE WHERE id = ?", CUSTOMER);
+        assertEquals(0, service.customerTaxes(CUSTOMER).vat().signum());
+        jdbc.update("UPDATE customers SET default_vat_percent = NULL, default_retention_percent = NULL, vat_exempt = FALSE WHERE id = ?", CUSTOMER);
+    }
 }

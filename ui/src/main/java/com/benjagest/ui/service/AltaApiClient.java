@@ -3619,9 +3619,9 @@ public class AltaApiClient {
         b.append(",\"billingEmail\":").append(jsonString(c.billingEmail()));
         b.append(",\"billingPhone\":").append(jsonString(c.billingPhone()));
         b.append(",\"defaultVatPercent\":")
-                .append(c.defaultVatPercent() == null ? "0" : c.defaultVatPercent().toPlainString());
+                .append(c.defaultVatPercent() == null ? "null" : c.defaultVatPercent().toPlainString());
         b.append(",\"defaultRetentionPercent\":")
-                .append(c.defaultRetentionPercent() == null ? "0" : c.defaultRetentionPercent().toPlainString());
+                .append(c.defaultRetentionPercent() == null ? "null" : c.defaultRetentionPercent().toPlainString());
         b.append(",\"vatExempt\":").append(c.vatExempt());
         b.append(",\"paymentMethod\":").append(jsonString(c.paymentMethod()));
         b.append(",\"iban\":").append(jsonString(c.iban()));
@@ -3653,9 +3653,9 @@ public class AltaApiClient {
         b.append(",\"billingEmail\":").append(jsonString(c.billingEmail()));
         b.append(",\"billingPhone\":").append(jsonString(c.billingPhone()));
         b.append(",\"defaultVatPercent\":")
-                .append(c.defaultVatPercent() == null ? "0" : c.defaultVatPercent().toPlainString());
+                .append(c.defaultVatPercent() == null ? "null" : c.defaultVatPercent().toPlainString());
         b.append(",\"defaultRetentionPercent\":")
-                .append(c.defaultRetentionPercent() == null ? "0" : c.defaultRetentionPercent().toPlainString());
+                .append(c.defaultRetentionPercent() == null ? "null" : c.defaultRetentionPercent().toPlainString());
         b.append(",\"vatExempt\":").append(c.vatExempt());
         b.append(",\"paymentMethod\":").append(jsonString(c.paymentMethod()));
         b.append(",\"iban\":").append(jsonString(c.iban()));

@@ -1082,6 +1082,10 @@ public class WorkLogsScreen extends ScreenBase {
      * facturar). Pregunta: una LÍNEA por trabajo o AGRUPAR en una (concepto editable
      * + suma). Crea una factura BORRADOR del cliente y marca los trabajos BILLED.
      */
+    private static String percent(BigDecimal v) {
+        return v.stripTrailingZeros().toPlainString().replace('.', ',');
+    }
+
     private void showWorkLogBillingDialog(List<WorkLogEntry> sel,
                                           Runnable onDone) {
         if (!sameCustomerBillable(sel)) {
@@ -1100,6 +1104,26 @@ public class WorkLogsScreen extends ScreenBase {
                 .replace("{customer}", sel.get(0).customerName() == null ? "" : sel.get(0).customerName())
                 .replace("{total}", money(total.toPlainString())));
         info.setWrapText(true);
+        // El IVA sale de la ficha del cliente: se enseña antes de crear nada.
+        Label taxes = new Label(t("trabajos.bill.taxes.loading"));
+        taxes.setWrapText(true);
+        taxes.setMinHeight(Region.USE_PREF_SIZE);
+        Task<com.benjagest.ui.model.CustomerExtendedEntry> card = new Task<>() {
+            @Override protected com.benjagest.ui.model.CustomerExtendedEntry call() throws Exception {
+                return altaApiClient.getCustomerExtended(sel.get(0).customerId());
+            }
+        };
+        card.setOnSucceeded(e -> {
+            var c = card.getValue();
+            BigDecimal vat = c.vatExempt() ? BigDecimal.ZERO
+                    : c.defaultVatPercent() == null ? new BigDecimal("21") : c.defaultVatPercent();
+            BigDecimal ret = c.defaultRetentionPercent() == null ? BigDecimal.ZERO : c.defaultRetentionPercent();
+            taxes.setText(t(vat.signum() == 0 ? "trabajos.bill.taxes.no_vat" : "trabajos.bill.taxes")
+                    .replace("{v}", percent(vat)).replace("{r}", percent(ret)));
+            dlg.sizeToScene();
+        });
+        card.setOnFailed(e -> taxes.setText(t("trabajos.bill.taxes.failed")));
+        start(card, null);
 
         ToggleGroup mode = new ToggleGroup();
         RadioButton perJob = new RadioButton(t("trabajos.bill.per_job"));
@@ -1132,7 +1156,7 @@ public class WorkLogsScreen extends ScreenBase {
         HBox btns = new HBox(10, cancel, create);
         btns.setAlignment(Pos.CENTER_RIGHT);
 
-        VBox root = new VBox(12, info, new Separator(), perJob, merge, mergedConcept, btns);
+        VBox root = new VBox(12, info, taxes, new Separator(), perJob, merge, mergedConcept, btns);
         root.setPadding(new Insets(16));
         root.setPrefWidth(520);
         Scene scene = new Scene(root);

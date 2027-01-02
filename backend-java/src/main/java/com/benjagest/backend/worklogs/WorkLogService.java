@@ -269,7 +269,7 @@ public class WorkLogService {
      * TRB-3 — Factura los trabajos seleccionados (mismo cliente, facturables, sin
      * facturar). {@code merge}=true agrupa todo en UNA línea con {@code mergedConcept}
      * y la suma; si no, una línea por trabajo. Crea una factura BORRADOR del cliente
-     * (IVA 21% por defecto, editable en el borrador) y marca los trabajos BILLED.
+     * (con el IVA y la retención de su ficha, editables en el borrador) y marca los trabajos BILLED.
      * Devuelve el id de la factura creada.
      */
     @Transactional
@@ -295,7 +295,8 @@ public class WorkLogService {
             }
             works.add(w);
         }
-        BigDecimal vat = new BigDecimal("21");
+        Taxes taxes = customerTaxes(customerId);
+        BigDecimal vat = taxes.vat();
         List<com.benjagest.backend.billing.invoices.InvoiceLineInput> lines = new ArrayList<>();
         if (merge) {
             BigDecimal sum = works.stream()
@@ -303,7 +304,7 @@ public class WorkLogService {
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             String concept = (mergedConcept == null || mergedConcept.isBlank()) ? "Trabajos" : mergedConcept.trim();
             lines.add(new com.benjagest.backend.billing.invoices.InvoiceLineInput(
-                    concept, null, BigDecimal.ONE, sum, vat, BigDecimal.ZERO));
+                    concept, null, BigDecimal.ONE, sum, vat, taxes.retention()));
         } else {
             for (WorkLog w : works) {
                 String d = (w.description() == null || w.description().isBlank()) ? "Trabajo" : w.description();
@@ -317,7 +318,7 @@ public class WorkLogService {
                     p = w.billableAmount() == null ? BigDecimal.ZERO : w.billableAmount();
                 }
                 lines.add(new com.benjagest.backend.billing.invoices.InvoiceLineInput(
-                        d, null, q, p, vat, BigDecimal.ZERO));
+                        d, null, q, p, vat, taxes.retention()));
             }
         }
         var req = new com.benjagest.backend.billing.invoices.InvoiceUpsertRequest(
@@ -329,6 +330,27 @@ public class WorkLogService {
                     invoice.id(), w.id(), tenantContext.getCurrentCompanyId());
         }
         return invoice.id();
+    }
+
+    record Taxes(BigDecimal vat, BigDecimal retention) {}
+
+    /** IVA y retención de la ficha del cliente, con las mismas reglas que el editor de facturas. */
+    Taxes customerTaxes(String customerId) {
+        return jdbcTemplate.query("""
+                SELECT vat_exempt, default_vat_percent, default_retention_percent
+                  FROM customers WHERE id = ? AND company_id = ?
+                """, rs -> {
+                    BigDecimal vat = new BigDecimal("21");
+                    BigDecimal retention = BigDecimal.ZERO;
+                    if (rs.next()) {
+                        if (rs.getBigDecimal("default_vat_percent") != null) vat = rs.getBigDecimal("default_vat_percent");
+                        if (rs.getBoolean("vat_exempt")) vat = BigDecimal.ZERO;
+                        if (rs.getBigDecimal("default_retention_percent") != null) {
+                            retention = rs.getBigDecimal("default_retention_percent");
+                        }
+                    }
+                    return new Taxes(vat, retention);
+                }, customerId, tenantContext.getCurrentCompanyId());
     }
 
     /**
