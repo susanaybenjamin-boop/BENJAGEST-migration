@@ -20,12 +20,12 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **Última actualización: 2027-01-02 — PAR, Parámetros por año (sin publicar; irá en la 0.1.96).**
+> **Última actualización: 2027-01-02 — v0.1.96 — PAR, Parámetros por año.** Publicada; pendiente de que Benjamin la instale y confirme.
 >
 > - Diseño: [`2027-01-02-parametros-por-anio-design.md`](superpowers/specs/2027-01-02-parametros-por-anio-design.md). Una sola pantalla con 13 bloques por año y "Clonar año completo", que solo crea lo que falta. Está en Personal, en Configuración (asesoría) y, solo los tramos, en Autónomos. Sustituye a las cinco pantallas anteriores.
 > - **Un año nuevo ya no necesita actualización**: nóminas, IRPF, indemnización, 130, 347, Sociedades y factura simplificada leen sus cifras de ahí. V186 crea 2027 sin pisar lo que Benjamin metió a mano.
 > - **Arreglado**: 130 del 4T 2026 (10 %, tope 3.000); IRPF 0 % en nóminas de 2027 sin modelo 145; 19 % del 130 desde 2027; Sociedades por tamaño; cuota de solidaridad; reducción de IRPF para sueldos bajos; el editor del 130 perdía los pagos previos de los modelos generados por el servidor.
-> - **Verificado** en la app real contra una base de prueba: guardar, error de dato vacío, deshacer, clonar 2028 (servidor), aviso de cambios sin guardar, ES/EN, ventana normal y maximizada; nóminas de 2026 y 2027, PDF con cuota de solidaridad y 130 con facturas. Suite del servidor: 395 pruebas, 0 fallos, 5 omitidas. **Sin verificar**: el MSI y la actualización sobre la base de Benjamin.
+> - **Verificado** en la app real contra una base de prueba: guardar, error de dato vacío, deshacer, clonar 2028 (servidor), aviso de cambios sin guardar, ES/EN, ventana normal y maximizada; nóminas de 2026 y 2027, PDF con cuota de solidaridad y 130 con facturas. Suite del servidor: 395 pruebas, 0 fallos, 5 omitidas. Con el contenido del MSI 0.1.96: actualización de una base creada con la 0.1.95, con 2026 y 2027 metidos a mano, que quedan idénticos; nómina, clonado y 130.
 
 > **Anterior: 2027-01-02 — v0.1.95 — TRB-R, rediseño de Trabajos.** Instalada y confirmada por Benjamin (*"el panel de trabajos se ve mucho más limpio"*).
 >
