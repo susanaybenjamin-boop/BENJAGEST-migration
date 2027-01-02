@@ -117,10 +117,11 @@ public class BackPayService {
         BigDecimal grossCurrent = monthlyDiff.multiply(BigDecimal.valueOf(currentMonths)).setScale(2, RoundingMode.HALF_UP);
         BigDecimal grossTotal = grossPrior.add(grossCurrent);
 
-        // IRPF: 15 % sobre el tramo de ejercicios anteriores; tipo del contrato
+        // IRPF: tipo fijo de atrasos sobre el tramo de ejercicios anteriores; tipo del contrato
         // sobre el tramo del ejercicio en curso.
         BigDecimal irpfRate = nueva.irpfPercent() != null ? nueva.irpfPercent() : BigDecimal.ZERO;
-        BigDecimal irpfPrior = pct(grossPrior, new BigDecimal("15.00"));
+        BigDecimal irpfPrior = pct(grossPrior,
+                new com.benjagest.backend.params.TaxYearParams(jdbc).arrearsIrpfRate(paymentYear));
         BigDecimal irpfCurrent = pct(grossCurrent, irpfRate);
         BigDecimal irpf = irpfPrior.add(irpfCurrent);
 

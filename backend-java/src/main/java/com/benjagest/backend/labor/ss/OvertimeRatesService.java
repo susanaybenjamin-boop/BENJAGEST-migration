@@ -38,16 +38,7 @@ public class OvertimeRatesService {
         // configuración (V137 siembra 2026). El motor decide si exigirla.
         throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "No hay tipos de cotización de horas extra para " + year
-                + " ni anteriores. Configúralos en la tabla overtime_contribution_rates.");
-    }
-
-    public List<Rates> listAll() {
-        return jdbc.query("""
-                SELECT year, structural_employer, structural_employee,
-                       normal_employer, normal_employee, legal_reference
-                  FROM overtime_contribution_rates
-                 ORDER BY year DESC
-                """, MAPPER);
+                + " ni anteriores. Ponlos en Parámetros por año → Horas extra.");
     }
 
     private static final org.springframework.jdbc.core.RowMapper<Rates> MAPPER = (rs, n) -> new Rates(

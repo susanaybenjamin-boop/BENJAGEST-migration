@@ -3,7 +3,6 @@ package com.benjagest.backend.labor;
 import com.benjagest.backend.auth.RequiresRole;
 import com.benjagest.backend.modules.RequiresModule;
 import com.benjagest.backend.labor.ss.SsContributionRatesService;
-import com.benjagest.backend.tax.TaxRulesService;
 import com.benjagest.backend.tenant.TenantContext;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -44,7 +43,7 @@ import org.springframework.web.server.ResponseStatusException;
  *     = TOTAL 6.35% sobre base de cotización
  *
  *   IRPF: %  aplicable del contrato (`irpf_percent`). Si no está definido,
- *          se calcula a partir de los tramos del año vigente (TaxRulesService)
+ *          se calcula a partir de los tramos del año vigente (IrpfRetentionService)
  *          considerando 14 pagas y situación familiar.
  *
  *   Líquido = bruto - SS empleado - IRPF - otras deducciones
@@ -68,7 +67,6 @@ public class PayslipService {
 
     private final JdbcTemplate jdbcTemplate;
     private final TenantContext tenantContext;
-    private final TaxRulesService taxRulesService;
     private final PayslipPdfGenerator pdfGenerator;
     private final PayslipJournalEntryService journalService;
     private final com.benjagest.backend.labor.ss.SsContributionRatesService ssRatesService;
@@ -87,7 +85,6 @@ public class PayslipService {
 
     public PayslipService(JdbcTemplate jdbcTemplate,
                            TenantContext tenantContext,
-                           TaxRulesService taxRulesService,
                            PayslipPdfGenerator pdfGenerator,
                            PayslipJournalEntryService journalService,
                            com.benjagest.backend.labor.ss.SsContributionRatesService ssRatesService,
@@ -105,7 +102,6 @@ public class PayslipService {
                            com.benjagest.backend.auth.CurrentUserService currentUserService) {
         this.jdbcTemplate = jdbcTemplate;
         this.tenantContext = tenantContext;
-        this.taxRulesService = taxRulesService;
         this.pdfGenerator = pdfGenerator;
         this.journalService = journalService;
         this.ssRatesService = ssRatesService;
@@ -349,7 +345,7 @@ public class PayslipService {
                 req.recurringConcepts(), prorated, req.factorOrOne(), req.otherDeductions(),
                 incidencias, ssRates, groupCaps, temporalUnemp, unempTemporal,
                 formativo, formativoQuotas, overtimeRates, irpfLegalMinFn,
-                irpfFallbackPct));
+                irpfFallbackPct, ssRatesService.solidarityBands(req.year())));
     }
 
     /**
@@ -377,7 +373,8 @@ public class PayslipService {
             BigDecimal[] formativoQuotas,
             java.util.function.Supplier<com.benjagest.backend.labor.ss.OvertimeRatesService.Rates> overtimeRates,
             java.util.function.BiFunction<BigDecimal, BigDecimal, BigDecimal> irpfLegalMinFn,
-            java.util.function.Supplier<BigDecimal> irpfFallbackPct) {}
+            java.util.function.Supplier<BigDecimal> irpfFallbackPct,
+            List<SsContributionRatesService.SolidarityBand> solidarityBands) {}
 
     /**
      * F1-NOMTEST — cálculo PURO de la nómina (patrón compute130): misma
@@ -596,6 +593,11 @@ public class PayslipService {
             if (minCap != null) minCap = minCap.multiply(factor).setScale(2, RoundingMode.HALF_UP);
             if (maxCap != null) maxCap = maxCap.multiply(factor).setScale(2, RoundingMode.HALF_UP);
         }
+        // PAR — Cuota de solidaridad (art. 19 bis LGSS): lo que se cobra por encima
+        // de la base máxima cotiza aparte, por tramos. Solo la mensual ordinaria: las
+        // pagas extra ya van prorrateadas en ella, y en alternancia la cuota es fija.
+        Solidarity solidarity = "MONTHLY".equals(type) && !in.formativoAlternancia()
+                ? solidarity(cotizationBase, maxCap, in.solidarityBands()) : Solidarity.NONE;
         if (maxCap != null && maxCap.signum() > 0
                 && cotizationBase.compareTo(maxCap) > 0) {
             cotizationBase = maxCap;
@@ -638,7 +640,7 @@ public class PayslipService {
         }
         // La deducción de SS del trabajador incluye la cotización adicional de horas
         // extra (INC-2), que NO va en la base de CC sino aparte sobre el importe extra.
-        BigDecimal ssEmployee = ss.employeeTotal().add(overtimeEe);
+        BigDecimal ssEmployee = ss.employeeTotal().add(overtimeEe).add(solidarity.employee());
 
         // 3) IRPF. Si el empleado tiene datos del modelo 145, se calcula el
         //    tipo con el motor de retención (como A3); si no, el % fijo del
@@ -662,7 +664,8 @@ public class PayslipService {
                 if (annualBaseForSs.compareTo(annualMin) < 0) annualBaseForSs = annualMin;
             }
             BigDecimal annualSs = annualBaseForSs.multiply(eeRate)
-                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+                    .add(solidarity.employee().multiply(BigDecimal.valueOf(12)));
             BigDecimal legalMin = in.irpfLegalMinFn().apply(taxableAnnual, annualSs);
             // IRPF-VOL — Retención VOLUNTARIA del contrato: solo se aplica si
             // SUPERA el mínimo legal calculado (art. 88.5 RIRPF). Nunca por
@@ -689,7 +692,8 @@ public class PayslipService {
         BigDecimal net = gross.subtract(ssEmployee).subtract(irpf).subtract(otherDeductions);
 
         return new Computed(contract.id, type, lines, gross, cotizationBase, ss,
-                ssEmployee, irpf, irpfPct, otherDeductions, net, overtimeBase, overtimeEe, overtimeEr);
+                ssEmployee, irpf, irpfPct, otherDeductions, net, overtimeBase, overtimeEe, overtimeEr,
+                solidarity);
     }
 
     /** Vista previa de una nómina sin guardarla. */
@@ -699,7 +703,8 @@ public class PayslipService {
 
     private PreviewResult toPreview(Computed c) {
         // INC-2: el coste de empresa incluye la cotización adicional de horas extra.
-        BigDecimal employerTotal = c.ss().employerTotal().add(c.overtimeEr());
+        BigDecimal employerTotal = c.ss().employerTotal().add(c.overtimeEr())
+                .add(c.solidarity().employer());
         List<LineView> dev = c.lines().stream()
                 .map(l -> new LineView(l.name(), l.amount())).toList();
         return new PreviewResult(c.gross(), c.cotizationBase(), c.ssEmployee(), c.irpf(),
@@ -1026,7 +1031,8 @@ public class PayslipService {
                         DELETE FROM social_security_contributions
                          WHERE company_id = ? AND employee_id = ?
                            AND period_year = ? AND period_month = ?
-                           AND contribution_type IN ('EMPLOYEE_OVERTIME', 'EMPLOYER_OVERTIME')
+                           AND contribution_type IN ('EMPLOYEE_OVERTIME', 'EMPLOYER_OVERTIME',
+                                                     'EMPLOYEE_SOLIDARITY', 'EMPLOYER_SOLIDARITY')
                            AND status = 'DRAFT'
                         """, tenantContext.getCurrentCompanyId(), req.employeeId(), req.year(), req.month());
                 if (cmp.overtimeEe().signum() > 0) {
@@ -1036,6 +1042,12 @@ public class PayslipService {
                 if (cmp.overtimeEr().signum() > 0) {
                     upsertContribution(req.employeeId(), req.year(), req.month(),
                             "EMPLOYER_OVERTIME", cmp.overtimeBase(), cmp.overtimeEr());
+                }
+                if (cmp.solidarity().base().signum() > 0) {
+                    upsertContribution(req.employeeId(), req.year(), req.month(),
+                            "EMPLOYEE_SOLIDARITY", cmp.solidarity().base(), cmp.solidarity().employee());
+                    upsertContribution(req.employeeId(), req.year(), req.month(),
+                            "EMPLOYER_SOLIDARITY", cmp.solidarity().base(), cmp.solidarity().employer());
                 }
                 String empName = employeeName(req.employeeId());
                 // Finiquito con provisión de pagas extra activada: cancelar la
@@ -1388,8 +1400,8 @@ public class PayslipService {
      */
     private BigDecimal computeIrpfPercent(BigDecimal annualGross, int year) {
         if (annualGross == null || annualGross.signum() <= 0) return BigDecimal.ZERO;
-        var calc = taxRulesService.calculateIrpf(annualGross, year);
-        return calc.effectiveRate();
+        // PAR: antes leía tax_irpf_brackets por año EXACTO; sin fila de 2027 daba 0 %.
+        return irpfService.progressivePercent(annualGross, year);
     }
 
     /**
@@ -1435,7 +1447,33 @@ public class PayslipService {
             BigDecimal ssEmployee, BigDecimal irpf, BigDecimal irpfPct,
             BigDecimal otherDeductions, BigDecimal net,
             /** INC-2: base (importe horas extra) y cotización adicional trabajador/empresa. */
-            BigDecimal overtimeBase, BigDecimal overtimeEe, BigDecimal overtimeEr) {}
+            BigDecimal overtimeBase, BigDecimal overtimeEe, BigDecimal overtimeEr,
+            Solidarity solidarity) {}
+
+    /** Cuota de solidaridad: exceso sobre la base máxima y su reparto. */
+    record Solidarity(BigDecimal base, BigDecimal employee, BigDecimal employer) {
+        static final Solidarity NONE =
+                new Solidarity(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+    }
+
+    /** Reparte el exceso entre los tramos, que van en % por encima de la base máxima. */
+    static Solidarity solidarity(BigDecimal uncappedBase, BigDecimal maxCap,
+                                 List<SsContributionRatesService.SolidarityBand> bands) {
+        if (maxCap == null || maxCap.signum() <= 0 || bands == null || bands.isEmpty()
+                || uncappedBase.compareTo(maxCap) <= 0) return Solidarity.NONE;
+        BigDecimal employee = BigDecimal.ZERO;
+        BigDecimal employer = BigDecimal.ZERO;
+        for (int i = 0; i < bands.size(); i++) {
+            BigDecimal from = maxCap.add(pct(maxCap, bands.get(i).fromPct()));
+            BigDecimal to = i + 1 < bands.size()
+                    ? maxCap.add(pct(maxCap, bands.get(i + 1).fromPct())) : uncappedBase;
+            BigDecimal part = uncappedBase.min(to).subtract(from);
+            if (part.signum() <= 0) break;
+            employee = employee.add(pct(part, bands.get(i).employeeRate()));
+            employer = employer.add(pct(part, bands.get(i).employerRate()));
+        }
+        return new Solidarity(uncappedBase.subtract(maxCap), employee, employer);
+    }
 
     /** Vista previa de una nómina (no se guarda). */
     public record PreviewResult(

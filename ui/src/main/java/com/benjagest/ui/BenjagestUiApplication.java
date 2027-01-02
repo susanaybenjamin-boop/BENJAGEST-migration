@@ -6894,6 +6894,7 @@ public class BenjagestUiApplication extends Application
                 settingsApiClient, authApiClient, certificateApi, altaApiClient,
                 appMode, language, this::t, this, invitationsApi,
                 new com.benjagest.ui.screens.SettingsScreen.Host() {
+                    @Override public Node yearParams() { return yearParamsScreen().build(); }
                     @Override public void bringToFront() { BenjagestUiApplication.this.bringToFront(); }
                     @Override public javafx.stage.Window ownerWindow() { return root.getScene().getWindow(); }
                     @Override public void checkForUpdates(boolean manual) { BenjagestUiApplication.this.checkForUpdates(manual); }
@@ -9094,7 +9095,13 @@ public class BenjagestUiApplication extends Application
                 return new LaborBundle(employees, contracts, payslips, evTypes, year);
             }
         };
-        task.setOnSucceeded(ev -> setCenterAnimated(scroll(laborView(task.getValue()))));
+        task.setOnSucceeded(ev -> {
+            ScrollPane page = scroll(laborView(task.getValue()));
+            // Llena el alto de la ventana: las tablas hacen scroll por dentro y los
+            // botones de arriba no se pierden de vista.
+            page.setFitToHeight(true);
+            setCenterAnimated(page);
+        });
         task.setOnFailed(ev -> setCenterAnimated(scroll(errorPanel(t("labor.load_failed")))));
         start(task, "labor-load");
     }
@@ -9172,20 +9179,8 @@ public class BenjagestUiApplication extends Application
         // Reporte de coste de empresa por empleado (bloque NOM).
         Tab costTab = new Tab(t("labor.tab.employer_cost"), buildEmployerCostTab());
         costTab.setGraphic(icon("fas-coins"));
-        // Tipos de cotización SS por año (PARAM-YEAR).
-        Tab ratesTab = new Tab(t("labor.tab.ss_rates"), buildSsRatesTab());
-        ratesTab.setGraphic(icon("fas-table"));
-        // Bases de cotización por GRUPO (1-11) y año (V121, no-code).
-        Tab groupBasesTab = new Tab(t("labor.tab.ss_group_bases"), buildSsGroupBasesTab());
-        groupBasesTab.setGraphic(icon("fas-layer-group"));
-        // Parámetros IRPF por año (escala).
-        Tab irpfParamsTab = new Tab(t("labor.tab.irpf_params"), buildIrpfParamsTab());
-        irpfParamsTab.setGraphic(icon("fas-percent"));
-        // N3(b) — Topes de indemnización por despido y año (V127, no-code).
-        Tab severanceTab = new Tab(t("labor.tab.severance"), buildSeveranceParamsTab());
-        severanceTab.setGraphic(icon("fas-hand-holding-usd"));
-        // RETA-0/RETA-3 — Tramos y Revisión viven ahora en la pestaña "Autónomos
-        // (RETA)" de la ficha (consolidado 2026-06-15), NO aquí en Laboral.
+        // RETA-3 — La Revisión de autónomos vive en la pestaña "Autónomos (RETA)"
+        // de la ficha (consolidado 2026-06-15), NO aquí en Laboral.
         // PORT-2 (2026-06-10 tarde) — Partes/Jornadas como sub-pestaña
         // de Labor (no como módulo de raíz, decisión Benjamin). Lee de
         // /api/work-logs. Cuando llegue la versión tablet/móvil del
@@ -9212,23 +9207,25 @@ public class BenjagestUiApplication extends Application
         // fichar (define festivos/jornada) y Benjamin no lo encontraba enterrado.
         TabPane timePane = laborSubPane(calendarTab, clockTab, auditTab, shiftsTab, scheduleTab, centersTab, kioskTab, cfgTab);
         TabPane absencePane = laborSubPane(leaveReqTab, leavesTab, vacationsTab);
-        TabPane paramsPane = laborSubPane(ratesTab, groupBasesTab, irpfParamsTab, severanceTab);
-        final TabPane[] panes = {personalPane, payrollPane, timePane, absencePane, paramsPane};
+        final TabPane[] panes = {personalPane, payrollPane, timePane, absencePane};
+        // PAR — los valores legales van en una sola pantalla, sin sub-pestañas.
+        Tab paramsTab = new Tab(t("labor.cat.params"), yearParamsScreen().build());
+        paramsTab.setGraphic(icon("fas-sliders-h"));
 
         tabs.getTabs().addAll(
                 laborCategoryTab("labor.cat.personal", "fas-users", personalPane),
                 laborCategoryTab("labor.cat.payroll", "fas-file-invoice-dollar", payrollPane),
                 laborCategoryTab("labor.cat.time", "fas-clock", timePane),
                 laborCategoryTab("labor.cat.absences", "fas-user-injured", absencePane),
-                laborCategoryTab("labor.cat.params", "fas-sliders-h", paramsPane));
+                paramsTab);
         VBox.setVgrow(tabs, Priority.ALWAYS);
 
         // Restaurar categoría + sub-pestaña activas (no perder contexto al
         // recargar tras una acción). laborCatIndex/laborSubIndex se recuerdan.
-        if (laborCatIndex < 0 || laborCatIndex >= panes.length) laborCatIndex = 0;
+        if (laborCatIndex < 0 || laborCatIndex >= tabs.getTabs().size()) laborCatIndex = 0;
         tabs.getSelectionModel().select(laborCatIndex);
-        TabPane activePane = panes[laborCatIndex];
-        if (laborSubIndex >= 0 && laborSubIndex < activePane.getTabs().size()) {
+        TabPane activePane = laborCatIndex < panes.length ? panes[laborCatIndex] : null;
+        if (activePane != null && laborSubIndex >= 0 && laborSubIndex < activePane.getTabs().size()) {
             activePane.getSelectionModel().select(laborSubIndex);
         }
         tabs.getSelectionModel().selectedIndexProperty().addListener((o, ov, nv) -> {
@@ -15580,15 +15577,20 @@ public class BenjagestUiApplication extends Application
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         Tab profiles = new Tab(t("reta.tab.profiles"), buildRetaProfilesHolder());
         profiles.setGraphic(icon("fas-user-tie"));
-        Tab tramos = new Tab(t("labor.tab.reta_tramos"), buildRetaTramosTab());
+        Tab tramos = new Tab(t("labor.tab.reta_tramos"), yearParamsScreen().build("RETA"));
         tramos.setGraphic(icon("fas-layer-group"));
         Tab alerts = new Tab(t("labor.tab.reta_alerts"), buildRetaAlertsTab());
-        alerts.setGraphic(icon("fas-triangle-exclamation"));
+        alerts.setGraphic(icon("fas-exclamation-triangle"));
         tabs.getTabs().addAll(profiles, tramos, alerts);
         VBox.setVgrow(tabs, Priority.ALWAYS);
         VBox box = new VBox(tabs);
         VBox.setVgrow(tabs, Priority.ALWAYS);
         return box;
+    }
+
+    /** PAR — Pantalla única de valores legales por año. */
+    private com.benjagest.ui.screens.YearParamsScreen yearParamsScreen() {
+        return new com.benjagest.ui.screens.YearParamsScreen(laborApiClient, this::t, this);
     }
 
     /** Sub-pestaña "Perfiles" — lista + editor de autónomos (retaView async). */
@@ -15864,32 +15866,6 @@ public class BenjagestUiApplication extends Application
         return absencesScreen().buildMedicalLeavesTab(employees);
     }
 
-    // ============================================================
-    //  L2-SS — Cotizaciones Seguridad Social (TC1 / sistema RED)
-    // ============================================================
-    //
-    //  Listado solo-lectura. Las cuotas se calculan desde las nóminas;
-    //  el editor manual NO es prioritario (lo que querría editar el
-    //  usuario es la nómina, no la cuota individual).
-    //
-    //  Patrón: filtros Año + Mes + Empleado al cabezal + tabla con
-    //  período, empleado/empresa, tipo, base, cuota, estado. Botón
-    //  Eliminar solo activo para DRAFT (backend bloquea DELETE si
-    //  !=DRAFT vía 409).
-    /**
-     * Tipos de cotización a la Seguridad Social por año (PARAM-YEAR). El
-     * cálculo de nóminas los lee de aquí; al cambiar la ley solo hay que
-     * añadir/editar el año, sin tocar código.
-     */
-    /** NOM-1 — Instancia de la pantalla de Parámetros laborales (categoría Params). */
-    private com.benjagest.ui.screens.LaborParamsScreen laborParamsScreen() {
-        return new com.benjagest.ui.screens.LaborParamsScreen(laborApiClient, this::t, this);
-    }
-
-    private Node buildSsRatesTab() {
-        return laborParamsScreen().buildSsRatesTab();
-    }
-
     /**
      * FM — Gestión de KIOSCOS de fichaje: alta, código de activación (QR) y
      * empleados asignados. El dispositivo abre la web /api/public/kiosk/app y se
@@ -15902,34 +15878,6 @@ public class BenjagestUiApplication extends Application
 
     private Node buildKioskDevicesTab(java.util.List<com.benjagest.ui.model.EmployeeEntry> employees) {
         return kioskDevicesScreen().buildKioskDevicesTab(employees);
-    }
-
-    /**
-     * N3(b) — Topes de INDEMNIZACIÓN por despido por año (no-code, V127).
-     * Tabla editable: el asesor clona el último año y ajusta días/año, topes y
-     * exención de IRPF cuando cambie la ley, sin tocar código. El motor de cese
-     * (TerminationService) lee de aquí el año del cese.
-     */
-    private Node buildSeveranceParamsTab() {
-        return laborParamsScreen().buildSeveranceParamsTab();
-    }
-
-    /**
-     * Bases de cotización SS por GRUPO (1-11) y año (V121, patrón no-code).
-     * Tabla editable: el asesor selecciona el año, edita las bases mín/máx de
-     * cada grupo y puede clonar el último año a uno nuevo. La nómina NO consume
-     * todavía esta tabla; las cifras 2026 están marcadas "pendiente de validar".
-     */
-    private Node buildSsGroupBasesTab() {
-        return laborParamsScreen().buildSsGroupBasesTab();
-    }
-
-    /**
-     * Parámetros de IRPF por año: escala de retención editable + clonar año.
-     * Los mínimos/reducciones se arrastran al clonar (raramente cambian).
-     */
-    private Node buildIrpfParamsTab() {
-        return laborParamsScreen().buildIrpfParamsTab();
     }
 
     /**
@@ -16000,9 +15948,11 @@ public class BenjagestUiApplication extends Application
             start(tk, "reta-regularization-scan");
         };
         yearCombo.valueProperty().addListener((o, a, b) -> scan.run());
+        com.benjagest.ui.support.RefreshBus.subscribe(
+                com.benjagest.ui.support.RefreshBus.TOPIC_YEAR_PARAMS, scan, content);
 
         Button refresh = new Button(t("labor.retaalerts.scan"));
-        refresh.setGraphic(icon("fas-magnifying-glass-chart"));
+        refresh.setGraphic(icon("fas-search-dollar"));
         refresh.getStyleClass().add("button-primary");
         refresh.setOnAction(e -> scan.run());
 
@@ -16015,164 +15965,6 @@ public class BenjagestUiApplication extends Application
         content.getChildren().add(body);
         VBox.setVgrow(body, Priority.ALWAYS);
         return content;
-    }
-
-    private Node buildRetaTramosTab() {
-        VBox content = new VBox(12);
-        content.setPadding(new Insets(16));
-        Label hint = new Label(t("labor.retatramos.hint"));
-        hint.setWrapText(true);
-        hint.getStyleClass().add("settings-hint");
-
-        ComboBox<Integer> yearCombo = new ComboBox<>();
-        TableView<com.benjagest.ui.model.RetaTramoEntry> table = new TableView<>();
-        table.getStyleClass().add("data-table");
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        table.setPlaceholder(new Label(t("labor.retatramos.empty")));
-        TableColumn<com.benjagest.ui.model.RetaTramoEntry, String> cLabel = new TableColumn<>(t("labor.retatramos.col.label"));
-        cLabel.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().label()));
-        TableColumn<com.benjagest.ui.model.RetaTramoEntry, String> cInc = new TableColumn<>(t("labor.retatramos.col.income_max"));
-        cInc.setCellValueFactory(c -> new SimpleStringProperty(money(c.getValue().incomeMaxMonthly())));
-        cInc.setComparator(NUMERIC_STRING_COMPARATOR);
-        TableColumn<com.benjagest.ui.model.RetaTramoEntry, String> cBmin = new TableColumn<>(t("labor.retatramos.col.base_min"));
-        cBmin.setCellValueFactory(c -> new SimpleStringProperty(money(c.getValue().baseMin())));
-        cBmin.setComparator(NUMERIC_STRING_COMPARATOR);
-        TableColumn<com.benjagest.ui.model.RetaTramoEntry, String> cBmax = new TableColumn<>(t("labor.retatramos.col.base_max"));
-        cBmax.setCellValueFactory(c -> new SimpleStringProperty(money(c.getValue().baseMax())));
-        cBmax.setComparator(NUMERIC_STRING_COMPARATOR);
-        TableColumn<com.benjagest.ui.model.RetaTramoEntry, String> cQ = new TableColumn<>(t("labor.retatramos.col.quota_min"));
-        cQ.setCellValueFactory(c -> new SimpleStringProperty(money(c.getValue().quotaMin())));
-        cQ.setComparator(NUMERIC_STRING_COMPARATOR);
-        table.getColumns().addAll(java.util.List.of(cLabel, cInc, cBmin, cBmax, cQ));
-
-        Runnable loadTramos = () -> {
-            Integer y = yearCombo.getValue();
-            if (y == null) return;
-            Task<java.util.List<com.benjagest.ui.model.RetaTramoEntry>> tk = new Task<>() {
-                @Override protected java.util.List<com.benjagest.ui.model.RetaTramoEntry> call() throws Exception {
-                    return laborApiClient.listRetaTramos(y);
-                }
-            };
-            tk.setOnSucceeded(ev -> table.setItems(FXCollections.observableArrayList(tk.getValue())));
-            tk.setOnFailed(ev -> showError(t("labor.retatramos.load_failed"),
-                    tk.getException() == null ? "" : tk.getException().getMessage()));
-            start(tk, "retatramos-load");
-        };
-        yearCombo.valueProperty().addListener((o, ov, nv) -> loadTramos.run());
-
-        Runnable loadYears = () -> {
-            Task<java.util.List<Integer>> tk = new Task<>() {
-                @Override protected java.util.List<Integer> call() throws Exception {
-                    return laborApiClient.listRetaTramoYears();
-                }
-            };
-            tk.setOnSucceeded(ev -> {
-                Integer prev = yearCombo.getValue();
-                yearCombo.getItems().setAll(tk.getValue());
-                if (prev != null && tk.getValue().contains(prev)) yearCombo.getSelectionModel().select(prev);
-                else if (!tk.getValue().isEmpty()) yearCombo.getSelectionModel().selectFirst();
-                loadTramos.run();
-            });
-            tk.setOnFailed(ev -> showError(t("labor.retatramos.load_failed"),
-                    tk.getException() == null ? "" : tk.getException().getMessage()));
-            start(tk, "retatramos-years");
-        };
-
-        Button cloneBtn = new Button(t("labor.irpfparams.clone"));
-        cloneBtn.getStyleClass().add("button-primary");
-        cloneBtn.setOnAction(e -> {
-            int next = (yearCombo.getItems().isEmpty() ? java.time.Year.now().getValue()
-                    : yearCombo.getItems().get(0)) + 1;
-            TextInputDialog ask = new TextInputDialog(String.valueOf(next));
-            ask.setTitle(t("labor.irpfparams.clone"));
-            ask.setHeaderText(t("labor.retatramos.clone_prompt"));
-            ask.showAndWait().ifPresent(s -> {
-                Integer y = parseIntSafe(s);
-                if (y == null) return;
-                int src = yearCombo.getValue() != null ? yearCombo.getValue()
-                        : (yearCombo.getItems().isEmpty() ? y - 1 : yearCombo.getItems().get(0));
-                Task<Void> tk = new Task<>() {
-                    @Override protected Void call() throws Exception { laborApiClient.cloneRetaTramos(y, src); return null; }
-                };
-                tk.setOnSucceeded(ev -> { yearCombo.getSelectionModel().clearSelection(); loadYears.run(); });
-                tk.setOnFailed(ev -> showError(t("labor.irpfparams.clone"),
-                        humanizeBackendError(tk.getException() == null ? "" : tk.getException().getMessage())));
-                start(tk, "retatramos-clone");
-            });
-        });
-        Button editBtn = new Button(t("labor.irpfparams.edit"));
-        editBtn.getStyleClass().add("button-secondary");
-        editBtn.setOnAction(e -> {
-            Integer y = yearCombo.getValue();
-            if (y != null) showRetaTramosEditor(y, new java.util.ArrayList<>(table.getItems()), loadTramos);
-        });
-        HBox actions = new HBox(8, new Label(t("labor.ssrates.col.year")), yearCombo, editBtn, cloneBtn);
-        actions.setAlignment(Pos.CENTER_LEFT);
-
-        loadYears.run();
-        VBox body = new VBox(10, hint, actions, table);
-        VBox.setVgrow(table, Priority.ALWAYS);
-        content.getChildren().add(body);
-        VBox.setVgrow(body, Priority.ALWAYS);
-        return content;
-    }
-
-    private void showRetaTramosEditor(int year,
-            java.util.List<com.benjagest.ui.model.RetaTramoEntry> initial, Runnable onSaved) {
-        Dialog<ButtonType> d = new Dialog<>();
-        d.setTitle(t("labor.retatramos.edit") + " — " + year);
-        ButtonType save = new ButtonType(t("labor.ssrates.save_btn"), ButtonBar.ButtonData.OK_DONE);
-        d.getDialogPane().getButtonTypes().addAll(save, ButtonType.CANCEL);
-
-        VBox rows = new VBox(6);
-        java.util.List<TextField[]> fields = new java.util.ArrayList<>();
-        java.util.function.Consumer<com.benjagest.ui.model.RetaTramoEntry> addRow = tr -> {
-            TextField fLabel = new TextField(tr == null || tr.label() == null ? "" : tr.label());
-            fLabel.setPromptText(t("labor.retatramos.col.label")); fLabel.setPrefWidth(150);
-            TextField fInc = new TextField(tr == null || tr.incomeMaxMonthly() == null ? "" : tr.incomeMaxMonthly().toPlainString());
-            fInc.setPromptText(t("labor.retatramos.col.income_max")); fInc.setPrefWidth(110);
-            TextField fBmin = new TextField(tr == null || tr.baseMin() == null ? "" : tr.baseMin().toPlainString());
-            fBmin.setPromptText(t("labor.retatramos.col.base_min")); fBmin.setPrefWidth(100);
-            TextField fBmax = new TextField(tr == null || tr.baseMax() == null ? "" : tr.baseMax().toPlainString());
-            fBmax.setPromptText(t("labor.retatramos.col.base_max")); fBmax.setPrefWidth(100);
-            TextField fQ = new TextField(tr == null || tr.quotaMin() == null ? "" : tr.quotaMin().toPlainString());
-            fQ.setPromptText(t("labor.retatramos.col.quota_min")); fQ.setPrefWidth(100);
-            TextField[] tuple = {fLabel, fInc, fBmin, fBmax, fQ};
-            fields.add(tuple);
-            Button del = new Button("✕"); del.getStyleClass().add("button-secondary");
-            HBox row = new HBox(8, fLabel, fInc, fBmin, fBmax, fQ, del);
-            row.setAlignment(Pos.CENTER_LEFT);
-            del.setOnAction(e -> { fields.remove(tuple); rows.getChildren().remove(row); });
-            rows.getChildren().add(row);
-        };
-        for (com.benjagest.ui.model.RetaTramoEntry b : initial) addRow.accept(b);
-        Button addBtn = new Button(t("labor.irpfparams.add_row"));
-        addBtn.getStyleClass().add("button-secondary");
-        addBtn.setOnAction(e -> addRow.accept(null));
-
-        VBox box = new VBox(10, new Label(t("labor.retatramos.edit_hint")), rows, addBtn);
-        box.setPadding(new Insets(12));
-        installDialog(d, box);
-        d.showAndWait().ifPresent(bt -> {
-            if (bt != save) return;
-            java.util.List<com.benjagest.ui.model.RetaTramoEntry> out = new java.util.ArrayList<>();
-            for (TextField[] p : fields) {
-                java.math.BigDecimal inc = parseDecSafe(p[1].getText());
-                java.math.BigDecimal bmin = parseDecSafe(p[2].getText());
-                java.math.BigDecimal bmax = parseDecSafe(p[3].getText());
-                java.math.BigDecimal q = parseDecSafe(p[4].getText());
-                String label = p[0].getText() == null ? "" : p[0].getText().trim();
-                if (inc == null && bmin == null && bmax == null && q == null && label.isBlank()) continue;
-                out.add(new com.benjagest.ui.model.RetaTramoEntry(label, inc, bmin, bmax, q));
-            }
-            Task<Void> tk = new Task<>() {
-                @Override protected Void call() throws Exception { laborApiClient.saveRetaTramos(year, out); return null; }
-            };
-            tk.setOnSucceeded(ev -> onSaved.run());
-            tk.setOnFailed(ev -> showError(t("labor.retatramos.edit"),
-                    tk.getException() == null ? "" : tk.getException().getMessage()));
-            start(tk, "retatramos-save");
-        });
     }
 
     /**

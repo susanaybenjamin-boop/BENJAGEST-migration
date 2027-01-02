@@ -165,7 +165,7 @@ public class SalesInvoiceService {
         List<InvoiceLine> lines = computeLines(id, request.lines());
         Totals totals = aggregateTotals(lines);
         if (simplified) {
-            requireSimplifiedWithinLegalLimit(totals.total());
+            requireSimplifiedWithinLegalLimit(totals.total(), invoiceDate);
         }
 
         // Resolvemos la serie en el servidor por el invoice_type
@@ -245,7 +245,7 @@ public class SalesInvoiceService {
                     "El cliente es obligatorio (solo la factura simplificada puede ir sin cliente)");
         }
         if (simplifiedDraft) {
-            requireSimplifiedWithinLegalLimit(totals.total());
+            requireSimplifiedWithinLegalLimit(totals.total(), invoiceDate);
         }
 
         // El invoice_type se PRESERVA del borrador existente. Si el cliente
@@ -383,7 +383,8 @@ public class SalesInvoiceService {
         }
         // RECT-F2: tope legal de la simplificada sobre los totales FINALES.
         if ("SIMPLIFIED".equals(existing.invoiceType())) {
-            requireSimplifiedWithinLegalLimit(aggregateTotals(existing.lines()).total());
+            requireSimplifiedWithinLegalLimit(aggregateTotals(existing.lines()).total(),
+                    existing.invoiceDate());
         }
         // FAC-2 (2026-07-16): el NIF del EMISOR se exige más adentro (en la
         // huella VeriFactu y en el evento SIF). Sin este pre-check, validar sin
@@ -796,15 +797,19 @@ public class SalesInvoiceService {
     }
 
     /**
-     * RECT-F2 — tope legal de la factura simplificada: 400 EUR IVA
-     * incluido (art. 4.1 RD 1619/2012). El supuesto de 3.000 EUR del
+     * RECT-F2 — tope legal de la factura simplificada, IVA incluido
+     * (400 EUR, art. 4.1 RD 1619/2012; editable por año). El supuesto de 3.000 EUR del
      * art. 4.2 (comercio minorista, hosteleria, transporte...) no esta
      * soportado todavia — se dice en el mensaje para no confundir.
      */
-    private void requireSimplifiedWithinLegalLimit(BigDecimal total) {
-        if (total != null && total.abs().compareTo(new BigDecimal("400")) > 0) {
+    private void requireSimplifiedWithinLegalLimit(BigDecimal total, LocalDate date) {
+        if (total == null) return;
+        BigDecimal limit = new com.benjagest.backend.params.TaxYearParams(jdbcForTpb)
+                .simplifiedInvoiceLimit(date.getYear());
+        if (total.abs().compareTo(limit) > 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Una factura simplificada no puede superar 400 EUR (IVA incluido), "
+                    "Una factura simplificada no puede superar "
+                            + limit.stripTrailingZeros().toPlainString() + " EUR (IVA incluido), "
                             + "art. 4.1 RD 1619/2012. El supuesto de hasta 3.000 EUR para comercio "
                             + "minorista y similares (art. 4.2) no esta soportado aun: usa una "
                             + "factura completa con el cliente identificado.");

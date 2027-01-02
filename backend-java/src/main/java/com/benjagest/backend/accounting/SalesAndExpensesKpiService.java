@@ -103,8 +103,7 @@ public class SalesAndExpensesKpiService {
         // el 130 oficial de Fiscal (AeatExtraModelsService.generate130) suma
         // desde sales_invoices/purchase_invoices, asi que puede diferir si hay
         // ventas metidas como asiento manual. La FORMULA es la misma: se reusa
-        // compute130 para no duplicar las constantes legales (5% de dificil
-        // justificacion con tope 2.000 EUR, tipo 20%).
+        // compute130 con las reglas del año (TaxYearParams).
         BigDecimal model130 = computeModel130Estimate(companyId, to);
 
         return new Kpis(salesTotal, salesCount, expensesTotal, expensesCount,
@@ -180,7 +179,9 @@ public class SalesAndExpensesKpiService {
         BigDecimal retenciones = sumRetentionsExcludingTaxPayments(companyId, ytdFrom, ytdTo);
 
         return com.benjagest.backend.aeat.AeatExtraModelsService
-                .compute130(ingresos, gastos, retenciones, pagosPrevios)
+                .compute130(ingresos, gastos, retenciones, pagosPrevios,
+                        new com.benjagest.backend.params.TaxYearParams(jdbcTemplate)
+                                .model130(companyId, year, (to.getMonthValue() - 1) / 3 + 1).rules())
                 .pago();
     }
 

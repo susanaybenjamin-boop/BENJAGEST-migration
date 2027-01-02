@@ -43,6 +43,8 @@ public class SettingsScreen extends ScreenBase {
 
     /** Puente hacia el estado/navegación del shell y las pestañas aún no movidas. */
     public interface Host {
+        /** PAR — pantalla de Parámetros por año (la monta el shell). */
+        Node yearParams();
         void bringToFront();
         javafx.stage.Window ownerWindow();
         void checkForUpdates(boolean manual);
@@ -609,6 +611,10 @@ public class SettingsScreen extends ScreenBase {
             Tab boeTab = new Tab(t("settings.tab.boe_alerts"), settingsBoeAlertsTab());
             boeTab.setGraphic(icon("fas-newspaper"));
             tabs.getTabs().add(boeTab);
+            // PAR — una asesoría llega a los valores legales sin pasar por RR.HH.
+            Tab yearParamsTab = new Tab(t("yearparams.title"), host.yearParams());
+            yearParamsTab.setGraphic(icon("fas-sliders-h"));
+            tabs.getTabs().add(yearParamsTab);
         }
         // SUPERV — Estado del sistema. Va ANTES de Copias de seguridad porque
         // es la pantalla que responde "¿esto está funcionando?", incluida la

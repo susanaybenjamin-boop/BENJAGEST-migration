@@ -215,7 +215,7 @@ public class ClientFinancialsService {
     /**
      * Proyección ORIENTATIVA de cierre: extrapola linealmente el beneficio
      * acumulado del año a 12 meses y estima el Impuesto de Sociedades al tipo
-     * general del 25% (igual que la precalculadora de cierre). NO es una
+     * que toca por tamaño (igual que la precalculadora de cierre). NO es una
      * declaración: es una estimación para tesorería/planificación. Tan fiable
      * como el histórico (negocios estacionales se desvían).
      */
@@ -234,9 +234,8 @@ public class ClientFinancialsService {
                         .divide(BigDecimal.valueOf(monthsElapsed), 2, RoundingMode.HALF_UP)
                 : resultToDate;
 
-        BigDecimal tax = projected.signum() > 0
-                ? projected.multiply(new BigDecimal("0.25")).setScale(2, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
+        BigDecimal tax = new com.benjagest.backend.params.TaxYearParams(jdbc)
+                .corporateTax(tenant.getCurrentCompanyId(), year, projected);
 
         return new ClosingProjection(year, monthsElapsed, resultToDate,
                 projected, tax, projected.subtract(tax));

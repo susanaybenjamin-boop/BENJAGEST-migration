@@ -1,19 +1,10 @@
 package com.benjagest.backend.labor.ss;
 
-import com.benjagest.backend.auth.RequiresRole;
-import com.benjagest.backend.modules.RequiresModule;
 import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -51,7 +42,7 @@ public class SsContributionRatesService {
         // podrían no ser los legales del año. Se falla de forma ruidosa.
         throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "No hay tipos de cotización a la Seguridad Social configurados para "
-                + year + " ni años anteriores. Configúralos en Laboral → Tipos de cotización.");
+                + year + " ni años anteriores. Ponlos en Parámetros por año → Cotización.");
     }
 
     /**
@@ -95,49 +86,23 @@ public class SsContributionRatesService {
         if (rows.isEmpty() || rows.get(0)[0] == null || rows.get(0)[1] == null) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "No hay cuota fija de formación en alternancia configurada para " + year
-                    + ". Configúrala en Laboral → Tipos de cotización (cuota formativos).");
+                    + ". Ponla en Parámetros por año → Formación en alternancia.");
         }
         return rows.get(0);
     }
 
-    public List<Rates> listAll() {
+    /** PAR — Tramo de la cuota de solidaridad; {@code fromPct} = % sobre la base máxima. */
+    public record SolidarityBand(BigDecimal fromPct, BigDecimal employerRate, BigDecimal employeeRate) {}
+
+    /** Tramos vigentes; vacío antes de 2025, cuando la cuota no existía. */
+    public List<SolidarityBand> solidarityBands(int year) {
         return jdbc.query("""
-                SELECT year, ee_common, ee_unemployment, ee_training, ee_mei,
-                       er_common, er_unemployment, er_fogasa, er_training, er_mei,
-                       default_at_ep, base_max_monthly, base_min_monthly, legal_reference
-                  FROM ss_contribution_rates
-                 ORDER BY year DESC
-                """, MAPPER);
+                SELECT from_pct, employer_rate, employee_rate FROM ss_solidarity_rates
+                 WHERE year = (SELECT MAX(year) FROM ss_solidarity_rates WHERE year <= ?)
+                 ORDER BY from_pct
+                """, (rs, n) -> new SolidarityBand(rs.getBigDecimal("from_pct"),
+                        rs.getBigDecimal("employer_rate"), rs.getBigDecimal("employee_rate")), year);
     }
-
-    @Transactional
-    public Rates upsert(Rates r) {
-        if (r.year() < 2000 || r.year() > 2100) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Año fuera de rango");
-        }
-        jdbc.update("""
-                INSERT INTO ss_contribution_rates
-                    (year, ee_common, ee_unemployment, ee_training, ee_mei,
-                     er_common, er_unemployment, er_fogasa, er_training, er_mei,
-                     default_at_ep, base_max_monthly, base_min_monthly, legal_reference)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE
-                     ee_common = VALUES(ee_common), ee_unemployment = VALUES(ee_unemployment),
-                     ee_training = VALUES(ee_training), ee_mei = VALUES(ee_mei),
-                     er_common = VALUES(er_common), er_unemployment = VALUES(er_unemployment),
-                     er_fogasa = VALUES(er_fogasa), er_training = VALUES(er_training),
-                     er_mei = VALUES(er_mei), default_at_ep = VALUES(default_at_ep),
-                     base_max_monthly = VALUES(base_max_monthly),
-                     base_min_monthly = VALUES(base_min_monthly),
-                     legal_reference = VALUES(legal_reference)
-                """,
-                r.year(), nz(r.eeCommon()), nz(r.eeUnemployment()), nz(r.eeTraining()), nz(r.eeMei()),
-                nz(r.erCommon()), nz(r.erUnemployment()), nz(r.erFogasa()), nz(r.erTraining()), nz(r.erMei()),
-                nz(r.defaultAtEp()), nz(r.baseMaxMonthly()), nz(r.baseMinMonthly()), r.legalReference());
-        return ratesForYear(r.year());
-    }
-
-    private static BigDecimal nz(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
 
     private static final org.springframework.jdbc.core.RowMapper<Rates> MAPPER = (rs, n) -> new Rates(
             rs.getInt("year"),
@@ -156,24 +121,4 @@ public class SsContributionRatesService {
             BigDecimal baseMaxMonthly, BigDecimal baseMinMonthly,
             String legalReference
     ) {}
-
-    @RestController
-    @RequestMapping("/api/labor/ss-rates")
-    @RequiresModule("labor")
-    @RequiresRole({"OWNER", "ADMIN", "ACCOUNTANT", "EMPLOYEE"})
-    public static class Controller {
-        private final SsContributionRatesService service;
-
-        public Controller(SsContributionRatesService service) { this.service = service; }
-
-        @GetMapping
-        public List<Rates> list() { return service.listAll(); }
-
-        @GetMapping("/{year}")
-        public Rates forYear(@PathVariable("year") int year) { return service.ratesForYear(year); }
-
-        @PostMapping
-        @RequiresRole({"OWNER", "ADMIN", "ACCOUNTANT"})
-        public Rates upsert(@RequestBody Rates r) { return service.upsert(r); }
-    }
 }

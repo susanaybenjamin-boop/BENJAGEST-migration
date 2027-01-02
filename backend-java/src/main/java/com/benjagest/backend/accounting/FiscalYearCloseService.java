@@ -320,12 +320,13 @@ public class FiscalYearCloseService {
         }
         BigDecimal result = income.subtract(expenses);
         BigDecimal tax = paysCorporateTax() && result.signum() > 0
-                ? result.multiply(new BigDecimal("0.25")).setScale(2, RoundingMode.HALF_UP)
+                ? new com.benjagest.backend.params.TaxYearParams(jdbcTemplate)
+                        .corporateTax(tenantContext.getCurrentCompanyId(), year, result)
                 : BigDecimal.ZERO;
         return new Figures(income, expenses, result, tax);
     }
 
-    /** El Impuesto de Sociedades (25% general) no existe para un autónomo ni para una
+    /** El Impuesto de Sociedades no existe para un autónomo ni para una
      *  comunidad de bienes. Con la ficha vacía se supone que sí. */
     private boolean paysCorporateTax() {
         var regime = taxRegimes.resolve(tenantContext.getCurrentCompanyId());

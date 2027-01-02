@@ -1414,9 +1414,8 @@ public class TaxScreen extends ScreenBase {
 
     /**
      * MOD-130-FIX (2026-07-08) — cálculo del modelo 130 en el cliente,
-     * espejo de {@code AeatExtraModelsService.compute130}: 5% de gastos de
-     * difícil justificación (tope 2.000 € anuales) + cuota 20% + resultado
-     * a cero si es negativo. Validado contra las declaraciones reales de
+     * espejo de {@code AeatExtraModelsService.compute130}. Los porcentajes y
+     * el tope vienen del backend (Parámetros por año), no van escritos aquí. Validado contra las declaraciones reales de
      * Benjamin (1T 827,04 / 2T 522,84).
      */
     private record Model130Local(java.math.BigDecimal gastosDificil,
@@ -1425,7 +1424,10 @@ public class TaxScreen extends ScreenBase {
                                   java.math.BigDecimal pago) {}
 
     private Model130Local computeModel130(java.math.BigDecimal ingresos, java.math.BigDecimal gastos,
-                                          java.math.BigDecimal retenciones, java.math.BigDecimal pagosPrevios) {
+                                          java.math.BigDecimal retenciones, java.math.BigDecimal pagosPrevios,
+                                          java.math.BigDecimal hardPct, java.math.BigDecimal hardCap,
+                                          java.math.BigDecimal rate) {
+        java.math.BigDecimal hundred = java.math.BigDecimal.valueOf(100);
         java.math.RoundingMode HU = java.math.RoundingMode.HALF_UP;
         java.math.BigDecimal ing = ingresos == null ? java.math.BigDecimal.ZERO : ingresos;
         java.math.BigDecimal gas = gastos == null ? java.math.BigDecimal.ZERO : gastos;
@@ -1434,13 +1436,11 @@ public class TaxScreen extends ScreenBase {
         java.math.BigDecimal rendimientoPrevio = ing.subtract(gas);
         java.math.BigDecimal gastosDificil = java.math.BigDecimal.ZERO;
         if (rendimientoPrevio.signum() > 0) {
-            gastosDificil = rendimientoPrevio.multiply(new java.math.BigDecimal("0.05")).setScale(2, HU);
-            java.math.BigDecimal tope = new java.math.BigDecimal("2000");
-            if (gastosDificil.compareTo(tope) > 0) gastosDificil = tope;
+            gastosDificil = rendimientoPrevio.multiply(hardPct).divide(hundred, 2, HU).min(hardCap);
         }
         java.math.BigDecimal rendimientoNeto = rendimientoPrevio.subtract(gastosDificil);
         java.math.BigDecimal cuota = rendimientoNeto.signum() > 0
-                ? rendimientoNeto.multiply(new java.math.BigDecimal("0.20")).setScale(2, HU)
+                ? rendimientoNeto.multiply(rate).divide(hundred, 2, HU)
                 : java.math.BigDecimal.ZERO.setScale(2);
         java.math.BigDecimal pago = cuota.subtract(ret).subtract(prev).setScale(2, HU);
         if (pago.signum() < 0) pago = java.math.BigDecimal.ZERO.setScale(2);
@@ -1459,7 +1459,13 @@ public class TaxScreen extends ScreenBase {
         TextField ingresos = new TextField(parsed.getOrDefault("ingresos", ""));
         TextField gastos = new TextField(parsed.getOrDefault("gastos", ""));
         TextField retencionesPrev = new TextField(parsed.getOrDefault("retenciones", ""));
-        TextField pagosPrev = new TextField(parsed.getOrDefault("pagos_previos", ""));
+        // El backend guarda "pagosPrevios" y este editor "pagos_previos".
+        TextField pagosPrev = new TextField(parsed.getOrDefault("pagos_previos",
+                parsed.getOrDefault("pagosPrevios", "")));
+        TextField tipo = new TextField(parsed.getOrDefault("tipo", ""));
+        Label why = new Label();
+        why.setWrapText(true);
+        why.getStyleClass().add("settings-hint");
 
         ComboBox<String> statusCombo = new ComboBox<>();
         statusCombo.getItems().addAll("DRAFT", "READY", "PRESENTED", "PAID", "REJECTED", "CANCELLED");
@@ -1467,31 +1473,42 @@ public class TaxScreen extends ScreenBase {
         statusCombo.getSelectionModel().select(existing.status());
         TextField csvField = new TextField(existing.csvAeat());
 
-        Label resultLabel = new Label();
+        Label hardLabel = new Label();
+        hardLabel.setWrapText(true);
+        hardLabel.setMinHeight(Region.USE_PREF_SIZE);
+        Label hardValue = new Label();
+        Label resultLabel = new Label(t("yearparams.m130.loading"));
         resultLabel.getStyleClass().add("settings-section-title");
 
+        // PAR — reglas del trimestre. Un modelo ya guardado conserva las suyas.
+        final java.math.BigDecimal[] hard = {
+                parseDecSafe(parsed.get("hardExpensePct")), parseDecSafe(parsed.get("hardExpenseCap"))};
+        boolean closed = "PRESENTED".equals(existing.status()) || "PAID".equals(existing.status());
+
+        java.util.function.Supplier<Model130Local> compute = () -> computeModel130(
+                parseDec(ingresos.getText()), parseDec(gastos.getText()),
+                parseDec(retencionesPrev.getText()), parseDec(pagosPrev.getText()),
+                hard[0], hard[1], parseDecSafe(tipo.getText()));
         Runnable recompute = () -> {
-            java.math.BigDecimal ing = parseDec(ingresos.getText());
-            java.math.BigDecimal gas = parseDec(gastos.getText());
-            java.math.BigDecimal ret = parseDec(retencionesPrev.getText());
-            java.math.BigDecimal pag = parseDec(pagosPrev.getText());
-            // MOD-130-FIX (2026-07-08): mismo calculo que el backend
-            // (incluye el 5% de gastos de dificil justificacion). Muestra
-            // el rendimiento neto y la cuota para casar con el modelo AEAT.
-            Model130Local c = computeModel130(ing, gas, ret, pag);
-            resultLabel.setText(
-                    "Rendimiento neto: " + c.rendimientoNeto.toPlainString() + " €   ·   "
-                    + "Cuota (20%): " + c.cuota.toPlainString() + " €\n"
-                    + "Pago fraccionado a ingresar: " + c.pago.toPlainString() + " €");
+            boolean ready = hard[0] != null && hard[1] != null && parseDecSafe(tipo.getText()) != null;
+            dialog.getDialogPane().lookupButton(saveBt).setDisable(!ready);
+            if (!ready) return;
+            Model130Local c = compute.get();
+            hardLabel.setText(t("yearparams.m130.hard")
+                    .replace("{p}", hard[0].stripTrailingZeros().toPlainString()).replace("{c}", money(hard[1])));
+            hardValue.setText(money(c.gastosDificil));
+            resultLabel.setText(t("yearparams.m130.net") + ": " + money(c.rendimientoNeto) + "   ·   "
+                    + t("yearparams.m130.quota") + ": " + money(c.cuota) + "\n"
+                    + t("yearparams.m130.pay") + ": " + money(c.pago));
         };
-        for (TextField f : new TextField[]{ingresos, gastos, retencionesPrev, pagosPrev}) {
+        for (TextField f : new TextField[]{ingresos, gastos, retencionesPrev, pagosPrev, tipo}) {
             f.textProperty().addListener((o, ov, nv) -> recompute.run());
         }
         recompute.run();
 
-        // MOD-PREFILL: ingresos/gastos/retenciones (acumulado del año) y pagos
-        // previos (de los 130 anteriores) desde las facturas del cliente.
-        Runnable recalc130 = () -> {
+        // MOD-PREFILL: las reglas se piden siempre; los importes solo se rellenan
+        // en un modelo nuevo o al pulsar Recalcular.
+        java.util.function.Consumer<Boolean> load = amounts -> {
             Integer q = existing.periodQuarter();
             if (q == null) return;
             Task<com.benjagest.ui.model.Aeat130Data> tk = new Task<>() {
@@ -1501,8 +1518,16 @@ public class TaxScreen extends ScreenBase {
             };
             tk.setOnSucceeded(ev -> {
                 var d = tk.getValue();
-                ingresos.setText(d.ingresos); gastos.setText(d.gastos);
-                retencionesPrev.setText(d.retenciones); pagosPrev.setText(d.pagosPrevios);
+                if (amounts) {
+                    ingresos.setText(d.ingresos); gastos.setText(d.gastos);
+                    retencionesPrev.setText(d.retenciones); pagosPrev.setText(d.pagosPrevios);
+                }
+                if (amounts || !closed || hard[0] == null || hard[1] == null) {
+                    hard[0] = parseDec(d.hardPct);
+                    hard[1] = parseDec(d.hardCap);
+                }
+                if (amounts || tipo.getText().isBlank()) tipo.setText(d.tipo);
+                why.setText(model130Why(d));
                 recompute.run();
             });
             tk.setOnFailed(ev -> showError(t("tax.editor.fail.title"), t("tax.editor.fail.body")));
@@ -1510,21 +1535,31 @@ public class TaxScreen extends ScreenBase {
         };
         Button recalc130Btn = new Button(t("aeat347.recalc"));
         recalc130Btn.setGraphic(icon("fas-sync"));
-        recalc130Btn.setOnAction(e -> recalc130.run());
-        if (parsed.isEmpty()) recalc130.run();
+        recalc130Btn.setOnAction(e -> load.accept(true));
+        load.accept(parsed.isEmpty());
 
         GridPane grid = new GridPane();
         grid.setHgap(10); grid.setVgap(8); grid.setPadding(new Insets(12));
-        grid.add(new Label("Ingresos acumulados"), 0, 0); grid.add(ingresos, 1, 0);
-        grid.add(new Label("Gastos acumulados"), 0, 1); grid.add(gastos, 1, 1);
-        grid.add(new Label("Retenciones soportadas"), 0, 2); grid.add(retencionesPrev, 1, 2);
-        grid.add(new Label("Pagos fraccionados previos"), 0, 3); grid.add(pagosPrev, 1, 3);
-        grid.add(new Separator(), 0, 4, 2, 1);
-        grid.add(resultLabel, 0, 5, 2, 1);
-        grid.add(new Separator(), 0, 6, 2, 1);
-        grid.add(new Label(t("tax.editor.status")), 0, 7); grid.add(statusCombo, 1, 7);
-        grid.add(new Label(t("tax.editor.csv")), 0, 8); grid.add(csvField, 1, 8);
-        grid.add(recalc130Btn, 0, 9, 2, 1);
+        var labels = new javafx.scene.layout.ColumnConstraints();
+        labels.setMinWidth(230);
+        var fields = new javafx.scene.layout.ColumnConstraints();
+        fields.setHgrow(Priority.ALWAYS);
+        grid.getColumnConstraints().addAll(labels, fields);
+        int row = 0;
+        grid.add(recalc130Btn, 0, row++, 2, 1);
+        grid.add(new Label(t("yearparams.m130.income")), 0, row); grid.add(ingresos, 1, row++);
+        grid.add(new Label(t("yearparams.m130.expenses")), 0, row); grid.add(gastos, 1, row++);
+        grid.add(hardLabel, 0, row); grid.add(hardValue, 1, row++);
+        grid.add(new Label(t("yearparams.m130.withheld")), 0, row); grid.add(retencionesPrev, 1, row++);
+        grid.add(new Label(t("yearparams.m130.previous")), 0, row); grid.add(pagosPrev, 1, row++);
+        grid.add(new Label(t("yearparams.m130.rate")), 0, row); grid.add(tipo, 1, row++);
+        grid.add(why, 1, row++);
+        grid.add(new Separator(), 0, row++, 2, 1);
+        grid.add(resultLabel, 0, row++, 2, 1);
+        grid.add(new Separator(), 0, row++, 2, 1);
+        grid.add(new Label(t("tax.editor.status")), 0, row); grid.add(statusCombo, 1, row++);
+        grid.add(new Label(t("tax.editor.csv")), 0, row); grid.add(csvField, 1, row);
+        dialog.getDialogPane().setPrefSize(640, 600);
         installDialog(dialog, grid);
 
         dialog.showAndWait().ifPresent(bt -> {
@@ -1534,14 +1569,24 @@ public class TaxScreen extends ScreenBase {
             data.put("gastos", gastos.getText().trim());
             data.put("retenciones", retencionesPrev.getText().trim());
             data.put("pagos_previos", pagosPrev.getText().trim());
-            // MOD-130-FIX: guardar el pago con el 5% de gastos de dificil
-            // justificacion aplicado (mismo calculo que backend y display).
-            java.math.BigDecimal total = computeModel130(
-                    parseDec(ingresos.getText()), parseDec(gastos.getText()),
-                    parseDec(retencionesPrev.getText()), parseDec(pagosPrev.getText())).pago;
-            saveFiling(existing, statusCombo.getValue(), encodeDataMap(data), total,
+            data.put("hardExpensePct", hard[0].toPlainString());
+            data.put("hardExpenseCap", hard[1].toPlainString());
+            data.put("tipo", parseDecSafe(tipo.getText()).toPlainString());
+            saveFiling(existing, statusCombo.getValue(), encodeDataMap(data), compute.get().pago,
                     csvField.getText(), existing.notes(), java.util.List.of());
         });
+    }
+
+    /** Por qué le toca ese tipo; vacío los años en que no hay tipo reducido. */
+    private String model130Why(com.benjagest.ui.model.Aeat130Data d) {
+        java.math.BigDecimal limit = parseDec(d.limite);
+        if (d.tipoMantenido) return t("yearparams.m130.why.saved");
+        if (limit == null || limit.signum() <= 0) return "";
+        boolean reduced = parseDec(d.cifra).compareTo(limit) < 0;
+        return t(reduced ? "yearparams.m130.why.reduced" : "yearparams.m130.why.general")
+                .replace("{y}", d.anioCifra).replace("{t}", money(parseDec(d.cifra)))
+                .replace("{l}", money(limit))
+                .replace("{p}", parseDec(d.tipo).stripTrailingZeros().toPlainString());
     }
 
     /**

@@ -256,6 +256,8 @@ public class PayslipPdfGenerator {
                 conceptDed(con, "5101", "Desempleo", "EMPLOYEE_UNEMPLOYMENT", tcAmt, tcBase, fNormal);
                 conceptDed(con, "5102", "Formación profesional", "EMPLOYEE_TRAINING", tcAmt, tcBase, fNormal);
                 conceptDed(con, "5103", "MEI", "EMPLOYEE_MEI", tcAmt, tcBase, fNormal);
+                conceptDed(con, "5104", "Horas extraordinarias", "EMPLOYEE_OVERTIME", tcAmt, tcBase, fNormal);
+                conceptDed(con, "5105", "Cuota de solidaridad", "EMPLOYEE_SOLIDARITY", tcAmt, tcBase, fNormal);
             } else if (ssEmp.signum() > 0) {
                 con.addCell(cell("5100", fNormal, Element.ALIGN_LEFT));
                 con.addCell(cell("Aportación trabajador SS", fNormal, Element.ALIGN_LEFT));
@@ -547,6 +549,8 @@ public class PayslipPdfGenerator {
             aportRow(t, "Desempleo", "EMPLOYEE_UNEMPLOYMENT", amt, base, fNormal);
             aportRow(t, "Formación profesional", "EMPLOYEE_TRAINING", amt, base, fNormal);
             aportRow(t, "MEI", "EMPLOYEE_MEI", amt, base, fNormal);
+            aportRow(t, "Horas extraordinarias", "EMPLOYEE_OVERTIME", amt, base, fNormal);
+            aportRow(t, "Cuota de solidaridad", "EMPLOYEE_SOLIDARITY", amt, base, fNormal);
         } else {
             aportRow(t, "Contingencias comunes", "EMPLOYER_COMMON", amt, base, fNormal);
             aportRow(t, "Contingencias prof. (AT y EP)", "EMPLOYER_AT_EP", amt, base, fNormal);
@@ -554,6 +558,8 @@ public class PayslipPdfGenerator {
             aportRow(t, "Formación profesional", "EMPLOYER_TRAINING", amt, base, fNormal);
             aportRow(t, "FOGASA", "EMPLOYER_FOGASA", amt, base, fNormal);
             aportRow(t, "MEI", "EMPLOYER_MEI", amt, base, fNormal);
+            aportRow(t, "Horas extraordinarias", "EMPLOYER_OVERTIME", amt, base, fNormal);
+            aportRow(t, "Cuota de solidaridad", "EMPLOYER_SOLIDARITY", amt, base, fNormal);
         }
         return t;
     }

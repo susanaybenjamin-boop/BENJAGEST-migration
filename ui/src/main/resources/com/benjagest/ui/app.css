@@ -102,6 +102,14 @@
     -fx-opacity: 0.75;
 }
 
+/* PAR — icono de acción dentro de una fila editable: no agranda la fila. */
+.button.row-icon-button {
+    -fx-padding: 3 8;
+}
+.button.row-icon-button .ikonli-font-icon {
+    -fx-icon-size: 13px;
+}
+
 /* Teclado PIN del login — teclas con relieve 3D (borde inferior oscuro que
    "se hunde" al pulsar) + feedback vivo. Paleta de .button (#1d4ed8). La
    clase .pin-key-flash replica el estado :pressed para el teclado FÍSICO
@@ -1480,6 +1488,17 @@
 }
 
 .settings-inner-scroll > .viewport {
+    -fx-background-color: transparent;
+}
+
+/* PAR — igual, pero sin volver transparente el color del que salen los bordes
+   de las casillas: con él, las casillas quedaban recuadradas en negro. */
+.year-params-scroll {
+    -fx-background: #f4f4f4;
+    -fx-background-color: transparent;
+}
+
+.year-params-scroll > .viewport {
     -fx-background-color: transparent;
 }
 

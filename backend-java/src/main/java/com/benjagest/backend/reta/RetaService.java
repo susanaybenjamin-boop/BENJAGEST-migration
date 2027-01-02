@@ -285,42 +285,6 @@ public class RetaService {
                 year);
     }
 
-    /** Reemplaza por completo los tramos de un año (borra e inserta). */
-    @org.springframework.transaction.annotation.Transactional
-    public List<TramoRow> saveTramos(int year, List<TramoRow> rows) {
-        jdbcTemplate.update("DELETE FROM reta_tramos WHERE year_number = ?", year);
-        int ord = 0;
-        for (TramoRow r : rows) {
-            jdbcTemplate.update("""
-                    INSERT INTO reta_tramos (id, year_number, ord, label,
-                        income_max_monthly, base_min, base_max, quota_min)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    UUID.randomUUID().toString(), year, ord++,
-                    blank(r.label()) == null ? ("Tramo " + ord) : r.label(),
-                    r.incomeMaxMonthly() == null ? BigDecimal.ZERO : r.incomeMaxMonthly(),
-                    r.baseMin() == null ? BigDecimal.ZERO : r.baseMin(),
-                    r.baseMax() == null ? BigDecimal.ZERO : r.baseMax(),
-                    r.quotaMin() == null ? BigDecimal.ZERO : r.quotaMin());
-        }
-        return getTramos(year);
-    }
-
-    /** Clona los tramos de {@code fromYear} en {@code toYear} (si éste no existe). */
-    @org.springframework.transaction.annotation.Transactional
-    public List<TramoRow> cloneTramos(int fromYear, int toYear) {
-        if (!getTramos(toYear).isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El año " + toYear + " ya tiene tramos. Bórralos antes de clonar.");
-        }
-        List<TramoRow> src = getTramos(fromYear);
-        if (src.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "El año origen " + fromYear + " no tiene tramos.");
-        }
-        return saveTramos(toYear, src);
-    }
-
     public record TramoRow(
             String id, int year, int ord, String label,
             BigDecimal incomeMaxMonthly, BigDecimal baseMin,
@@ -691,27 +655,6 @@ public class RetaService {
                                         @RequestParam(value = "year", required = false) Integer year) {
             return year == null ? service.suggestTramo(annual)
                                  : service.suggestTramo(year, annual);
-        }
-
-        // RETA-0 — tramos por año (editables desde la UI, sin tocar código).
-        @GetMapping("/tramos/years")
-        public List<Integer> tramoYears() { return service.listTramoYears(); }
-
-        @GetMapping("/tramos/{year}")
-        public List<TramoRow> tramos(@PathVariable("year") int year) {
-            return service.getTramos(year);
-        }
-
-        @PutMapping("/tramos/{year}")
-        public List<TramoRow> saveTramos(@PathVariable("year") int year,
-                                          @RequestBody List<TramoRow> rows) {
-            return service.saveTramos(year, rows);
-        }
-
-        @PostMapping("/tramos/{year}/clone-from/{src}")
-        public List<TramoRow> cloneTramos(@PathVariable("year") int year,
-                                           @PathVariable("src") int src) {
-            return service.cloneTramos(src, year);
         }
 
         // RETA-2 — crear perfiles de titulares RETA que falten en la empresa

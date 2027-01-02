@@ -7,12 +7,10 @@
 > - **❓ ¿Cuándo pasar a un programa de pago certificado?** Decisión de Benjamin (2026-10-21): BENJAGEST NO se terminará para VeriFactu ni factura electrónica; cuando sean obligatorios se contrata un programa certificado. Plan: cambiar en un **1 de enero** (no a mitad de ejercicio), con toda probabilidad el **1-ene-2028** si se confirma octubre de 2028. Antes, preparar la **exportación** de BENJAGEST (facturas, PDF, clientes, diario) y comprobar que el programa nuevo importa histórico. Hasta entonces: solo arreglos y que la contabilidad cuadre, sin funciones nuevas. Guardar copia de la BD y los PDF fuera del equipo (obligación de conservación).
 > - **❓ Correo de Google "has compartido datos con BENJAGEST" en cada login con Google.** Causa: la app OAuth (proyecto "My First Project", cliente "BENJAGEST" de escritorio, cuenta `benjagest2026@gmail.com`) está en estado **"Prueba"**, y "Publicar app" está desactivado porque faltan página principal, política de privacidad y dominio autorizado. BENJAGEST NO fuerza el consentimiento en el login (`prompt=select_account`; solo "Conectar Gmail/Calendar" usa `prompt=consent`). Decisión de Benjamin: dejarlo así y borrar el correo; se evita entrando con email + contraseña. Publicarla exigiría una web propia; no merece la pena salvo cambio de planes.
 
-> - **📋 Pendiente a 2027-01-02 (v0.1.95), sin empezar:**
->   - **Valores oficiales de 2027 — cargados a mano** el 2027-01-02 desde las pantallas del programa (decisión de Benjamin: sin tocar código). Solo están en SU instalación: una base de datos nueva sigue naciendo con los de 2026, y con los tramos RETA 2026 equivocados de V117.
->     - Hecho: tramos RETA 2026 corregidos y 2027 creados; tipos de cotización 2027 (MEI 0,17 / 0,83); bases por grupo 2027.
->     - **Provisional** (proyecto de orden de cotización 2027): base máxima 5.341,20 (también en los tramos RETA 11 y 12) y bases por grupo, que están marcadas "por validar". Cotejar cuando salga la orden definitiva en el BOE.
->     - **Sin hacer, necesita código**: la nueva reducción de IRPF para rentas bajas (art. 85.3 del Reglamento del IRPF; sin ella se retiene de más en sueldos bajos); las cuotas de formación en alternancia 2027 (no hay pantalla; usa las de 2026: provisionales 38,21 trabajador y 171,03 empresa); las tablas `tax_*` de `TaxRulesService`, que buscan el año exacto y no tienen 2027.
->     - Detalles vistos: "Clonar a año" de Bases por grupo propone el año actual + 1, y su aviso dice que la nómina no usa la tabla, cuando sí la usa.
+> - **📋 Pendiente a 2027-01-02, sin empezar:**
+>   - **Valores provisionales de 2027**: base máxima 5.341,20 (también en los tramos RETA 11 y 12 y en la cuota de solidaridad), bases por grupo y cuotas de formación en alternancia. Cotejar con la orden definitiva del BOE y corregir en *Parámetros por año*.
+>   - **Trabajador sin modelo 145**: la nómina estima el IRPF con la escala entera sobre el bruto, sin gastos ni mínimos, así que retiene de más. Se evita rellenando el 145.
+>   - **Fuera de PAR a propósito**: régimen de IVA anual, el 130 según la cuota del año anterior, la exención del 130 por debajo de 85.000 €.
 >   - **Facturas de un año sin ejercicio** (p. ej. 2025): se guardan sin asiento y sin avisar.
 >   - **"Crear recurrente"** desde el aviso de Facturación o Compras: pone el total como base y le suma el 21 % de IVA.
 >   - **Balance**: no muestra el resultado del año en curso hasta cerrar.
@@ -22,7 +20,14 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **Última actualización: 2027-01-02 — v0.1.95 — TRB-R, rediseño de Trabajos.** Instalada y confirmada por Benjamin (*"el panel de trabajos se ve mucho más limpio"*).
+> **Última actualización: 2027-01-02 — PAR, Parámetros por año (sin publicar; irá en la 0.1.96).**
+>
+> - Diseño: [`2027-01-02-parametros-por-anio-design.md`](superpowers/specs/2027-01-02-parametros-por-anio-design.md). Una sola pantalla con 13 bloques por año y "Clonar año completo", que solo crea lo que falta. Está en Personal, en Configuración (asesoría) y, solo los tramos, en Autónomos. Sustituye a las cinco pantallas anteriores.
+> - **Un año nuevo ya no necesita actualización**: nóminas, IRPF, indemnización, 130, 347, Sociedades y factura simplificada leen sus cifras de ahí. V186 crea 2027 sin pisar lo que Benjamin metió a mano.
+> - **Arreglado**: 130 del 4T 2026 (10 %, tope 3.000); IRPF 0 % en nóminas de 2027 sin modelo 145; 19 % del 130 desde 2027; Sociedades por tamaño; cuota de solidaridad; reducción de IRPF para sueldos bajos; el editor del 130 perdía los pagos previos de los modelos generados por el servidor.
+> - **Verificado** en la app real contra una base de prueba: guardar, error de dato vacío, deshacer, clonar 2028 (servidor), aviso de cambios sin guardar, ES/EN, ventana normal y maximizada; nóminas de 2026 y 2027, PDF con cuota de solidaridad y 130 con facturas. Suite del servidor: 395 pruebas, 0 fallos, 5 omitidas. **Sin verificar**: el MSI y la actualización sobre la base de Benjamin.
+
+> **Anterior: 2027-01-02 — v0.1.95 — TRB-R, rediseño de Trabajos.** Instalada y confirmada por Benjamin (*"el panel de trabajos se ve mucho más limpio"*).
 >
 > - Diseño: [`2027-01-02-trabajos-rediseno-design.md`](superpowers/specs/2027-01-02-trabajos-rediseno-design.md). La pantalla sale del archivo principal a `WorkLogsScreen`.
 > - Cifras arriba, filtro por año, cliente > mes > trabajo con subtotales, factura de cada trabajo, "Guardar y otro". Fuera de Mi gestión; sigue en el menú y en las fichas de clientes.

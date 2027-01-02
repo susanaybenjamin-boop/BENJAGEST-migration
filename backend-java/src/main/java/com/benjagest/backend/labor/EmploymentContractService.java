@@ -93,7 +93,7 @@ public class EmploymentContractService {
                 req.extrasProrated() != null && req.extrasProrated(),
                 req.vacationDays() == null ? 30 : req.vacationDays(),
                 req.irpfPercent(),
-                req.atEpPercent() == null ? new BigDecimal("1.50") : req.atEpPercent(),
+                atEpOrDefault(req),
                 req.ssContributionGroup() == null ? 7 : req.ssContributionGroup(),
                 blank(req.workplaceAddress()),
                 StringUtils.hasText(req.status()) ? req.status() : "ACTIVE",
@@ -150,7 +150,7 @@ public class EmploymentContractService {
                 req.weeklyHours(), req.grossSalary(),
                 req.annualBonuses(), req.extrasProrated() != null && req.extrasProrated(),
                 req.vacationDays(), req.irpfPercent(),
-                req.atEpPercent() == null ? new BigDecimal("1.50") : req.atEpPercent(),
+                atEpOrDefault(req),
                 req.ssContributionGroup() == null ? 7 : req.ssContributionGroup(),
                 blank(req.workplaceAddress()),
                 StringUtils.hasText(req.status()) ? req.status() : "ACTIVE",
@@ -199,7 +199,7 @@ public class EmploymentContractService {
                 blank(req.professionalGroup()), req.weeklyHours(), req.grossSalary(),
                 req.annualBonuses(), req.extrasProrated() != null && req.extrasProrated(),
                 req.vacationDays(), req.irpfPercent(),
-                req.atEpPercent() == null ? new BigDecimal("1.50") : req.atEpPercent(),
+                atEpOrDefault(req),
                 req.ssContributionGroup() == null ? 7 : req.ssContributionGroup(),
                 id, companyId);
         if (n == 0) {
@@ -226,7 +226,7 @@ public class EmploymentContractService {
     private void syncVigencia(String contractId, String companyId, java.time.LocalDate effectiveFrom,
                                UpsertRequest req, BigDecimal grossSalary, String reason, boolean createNew) {
         int ssGroup = req.ssContributionGroup() == null ? 7 : req.ssContributionGroup();
-        BigDecimal atEp = req.atEpPercent() == null ? new BigDecimal("1.50") : req.atEpPercent();
+        BigDecimal atEp = atEpOrDefault(req);
         boolean prorated = req.extrasProrated() != null && req.extrasProrated();
         if (createNew) {
             jdbcTemplate.update("""
@@ -478,6 +478,16 @@ public class EmploymentContractService {
             total = total.add(amt);
         }
         return total;
+    }
+
+    /** PAR — Sin AT/EP en la petición se usa el tipo por defecto del año en curso. */
+    private BigDecimal atEpOrDefault(UpsertRequest req) {
+        if (req.atEpPercent() != null) return req.atEpPercent();
+        return jdbcTemplate.query("""
+                SELECT default_at_ep FROM ss_contribution_rates
+                 WHERE year <= YEAR(CURRENT_DATE) ORDER BY year DESC LIMIT 1
+                """, (rs, n) -> rs.getBigDecimal(1))
+                .stream().findFirst().orElse(new BigDecimal("1.50"));
     }
 
     public record ContractView(
