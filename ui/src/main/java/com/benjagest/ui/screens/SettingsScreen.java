@@ -611,11 +611,12 @@ public class SettingsScreen extends ScreenBase {
             Tab boeTab = new Tab(t("settings.tab.boe_alerts"), settingsBoeAlertsTab());
             boeTab.setGraphic(icon("fas-newspaper"));
             tabs.getTabs().add(boeTab);
-            // PAR — una asesoría llega a los valores legales sin pasar por RR.HH.
-            Tab yearParamsTab = new Tab(t("yearparams.title"), host.yearParams());
-            yearParamsTab.setGraphic(icon("fas-sliders-h"));
-            tabs.getTabs().add(yearParamsTab);
         }
+        // PAR — único sitio de los valores legales, en los dos modos: el
+        // empresario también hace nóminas.
+        Tab yearParamsTab = new Tab(t("yearparams.title"), host.yearParams());
+        yearParamsTab.setGraphic(icon("fas-sliders-h"));
+        tabs.getTabs().add(yearParamsTab);
         // SUPERV — Estado del sistema. Va ANTES de Copias de seguridad porque
         // es la pantalla que responde "¿esto está funcionando?", incluida la
         // propia copia. Visible siempre: el caso que la motivó (34 días de

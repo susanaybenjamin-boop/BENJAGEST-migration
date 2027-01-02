@@ -64,8 +64,8 @@ public class YearParamsScreen extends ScreenBase {
     private final Button addRowBtn = new Button();
     private final ScrollPane editorScroll = new ScrollPane();
 
-    /** Si no es null, la pantalla enseña solo ese bloque (sub-pestaña de Autónomos). */
-    private String onlyBlock;
+    /** Bloque que sale abierto al entrar; null = el primero. */
+    private String startBlock;
     private List<Column> columns = List.of();
     private Integer year;
     private Block block;
@@ -85,8 +85,9 @@ public class YearParamsScreen extends ScreenBase {
 
     public Node build() { return build(null); }
 
-    public Node build(String only) {
-        this.onlyBlock = only;
+    /** Abre la pantalla con {@code start} ya elegido en la lista. */
+    public Node build(String start) {
+        this.startBlock = start;
         Label intro = new Label(p("hint"));
         intro.setWrapText(true);
         intro.getStyleClass().add("settings-hint");
@@ -129,13 +130,10 @@ public class YearParamsScreen extends ScreenBase {
         VBox.setVgrow(editorScroll, Priority.ALWAYS);
         HBox.setHgrow(editor, Priority.ALWAYS);
         HBox body = new HBox(16);
-        if (only == null) {
-            blockList.setMinWidth(230);
-            blockList.setPrefWidth(270);
-            blockList.setCellFactory(lv -> new BlockCell());
-            body.getChildren().add(blockList);
-        }
-        body.getChildren().add(editor);
+        blockList.setMinWidth(230);
+        blockList.setPrefWidth(270);
+        blockList.setCellFactory(lv -> new BlockCell());
+        body.getChildren().addAll(blockList, editor);
 
         VBox content = new VBox(10, intro, actions, body);
         content.setPadding(new Insets(16));
@@ -198,7 +196,7 @@ public class YearParamsScreen extends ScreenBase {
         int y = year;
         run(null, () -> api.yearParamBlocks(y), blocks -> {
             if (y != year || blocks.isEmpty()) return;
-            String code = onlyBlock != null ? onlyBlock : block != null ? block.code() : blocks.get(0).code();
+            String code = block != null ? block.code() : startBlock != null ? startBlock : blocks.get(0).code();
             block = blocks.stream().filter(b -> b.code().equals(code)).findFirst().orElse(blocks.get(0));
             restore(() -> {
                 blockList.getItems().setAll(blocks);
@@ -380,7 +378,8 @@ public class YearParamsScreen extends ScreenBase {
         status.setText(dirty ? p("dirty") : "");
     }
 
-    private boolean canLeave() {
+    /** false si hay cambios sin guardar y el usuario prefiere seguir. */
+    public boolean canLeave() {
         if (!isDirty()) return true;
         ButtonType ok = new ButtonType(p("discard.ok"), ButtonBar.ButtonData.OK_DONE);
         Alert a = new Alert(Alert.AlertType.CONFIRMATION, p("discard.body"), ok, ButtonType.CANCEL);

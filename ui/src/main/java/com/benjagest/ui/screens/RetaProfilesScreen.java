@@ -26,9 +26,14 @@ public class RetaProfilesScreen extends ScreenBase {
     private final LaborApiClient laborApiClient;
     private TableView<com.benjagest.ui.model.RetaProfileEntry> retaTable;
 
-    public RetaProfilesScreen(LaborApiClient laborApiClient, Function<String, String> tt, Router router) {
+    /** Abre Parámetros por año en los tramos de autónomos. */
+    private final Runnable openTramos;
+
+    public RetaProfilesScreen(LaborApiClient laborApiClient, Function<String, String> tt, Router router,
+                              Runnable openTramos) {
         super(tt, router);
         this.laborApiClient = laborApiClient;
+        this.openTramos = openTramos;
     }
 
     public void reloadRetaProfiles() {
@@ -59,7 +64,10 @@ public class RetaProfilesScreen extends ScreenBase {
         Button tramoBtn = new Button(t("reta.action.suggest_tramo"));
         tramoBtn.setGraphic(icon("fas-calculator"));
         tramoBtn.setOnAction(ev -> showRetaTramoSuggester());
-        HBox header = new HBox(16, titleBox, moduleIcon, spacer, tramoBtn, newBtn);
+        Button viewTramosBtn = new Button(t("reta.action.view_tramos"));
+        viewTramosBtn.setGraphic(icon("fas-layer-group"));
+        viewTramosBtn.setOnAction(ev -> openTramos.run());
+        HBox header = new HBox(16, titleBox, moduleIcon, spacer, viewTramosBtn, tramoBtn, newBtn);
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("module-detail-header");
 
@@ -308,6 +316,7 @@ public class RetaProfilesScreen extends ScreenBase {
 
         TextField netIncome = new TextField(existing == null || existing.expectedNetIncome() == null
                 ? "" : existing.expectedNetIncome().toPlainString());
+        netIncome.setPromptText(t("reta.editor.net_income.prompt"));
         TextField base = new TextField(existing == null || existing.currentBase() == null
                 ? "" : existing.currentBase().toPlainString());
         TextField quota = new TextField(existing == null || existing.currentQuota() == null
@@ -558,6 +567,9 @@ public class RetaProfilesScreen extends ScreenBase {
 
         TextField netField = new TextField();
         netField.setPromptText(t("reta.tramo.net.prompt"));
+        TextField quotasField = new TextField();
+        quotasField.setPromptText(t("reta.tramo.quotas.prompt"));
+        CheckBox corporate = new CheckBox(t("reta.tramo.corporate"));
         Button calc = new Button(t("reta.tramo.calc"));
         Label result = new Label();
         result.setWrapText(true);
@@ -565,33 +577,45 @@ public class RetaProfilesScreen extends ScreenBase {
 
         calc.setOnAction(ev -> {
             java.math.BigDecimal annual;
+            java.math.BigDecimal quotas;
             try {
                 annual = new java.math.BigDecimal(netField.getText().trim().replace(",", "."));
+                String q = quotasField.getText() == null ? "" : quotasField.getText().trim();
+                quotas = q.isEmpty() ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(q.replace(",", "."));
             } catch (NumberFormatException ex) {
                 result.setText(t("reta.tramo.invalid"));
                 return;
             }
             Task<com.benjagest.ui.model.RetaTramoSuggestion> task = new Task<>() {
                 @Override protected com.benjagest.ui.model.RetaTramoSuggestion call() throws Exception {
-                    return laborApiClient.suggestRetaTramo(annual);
+                    return laborApiClient.suggestRetaTramo(annual, quotas, corporate.isSelected());
                 }
             };
             task.setOnSucceeded(e -> {
                 var s = task.getValue();
                 result.setText(String.format(
-                        "%s%n%s: %s – %s €%n%s: %s €%n%s: %s €/mes",
+                        "%s%n%s: %s%n%s: %s%n%s: %s – %s%n%s: %s",
                         s.tramoLabel(),
-                        t("reta.tramo.result.base_range"), s.baseMinima(), s.baseMaxima(),
-                        t("reta.tramo.result.quota"), s.cuotaMinima(),
-                        t("reta.tramo.result.monthly_income"), s.monthlyIncome()));
+                        t("reta.tramo.result.computable"), money(s.annualNetIncome()),
+                        t("reta.tramo.result.monthly_income"), money(s.monthlyIncome()),
+                        t("reta.tramo.result.base_range"), money(s.baseMinima()), money(s.baseMaxima()),
+                        t("reta.tramo.result.quota"), money(s.cuotaMinima())));
             });
             task.setOnFailed(e -> result.setText(t("reta.tramo.fail")));
             start(task, "reta-tramo-suggest");
         });
 
-        VBox body = new VBox(10,
-                new Label(t("reta.tramo.hint")),
-                new HBox(8, new Label(t("reta.tramo.net.label")), netField, calc),
+        Label tramoHint = new Label(t("reta.tramo.hint"));
+        tramoHint.setWrapText(true);
+        tramoHint.setMinHeight(Region.USE_PREF_SIZE);
+        result.setMinHeight(Region.USE_PREF_SIZE);
+        GridPane fields = new GridPane();
+        fields.setHgap(8);
+        fields.setVgap(8);
+        fields.addRow(0, new Label(t("reta.tramo.net.label")), netField);
+        fields.addRow(1, new Label(t("reta.tramo.quotas.label")), quotasField);
+        fields.addRow(2, corporate, calc);
+        VBox body = new VBox(10, tramoHint, fields,
                 new Separator(),
                 result);
         body.setPadding(new Insets(10));

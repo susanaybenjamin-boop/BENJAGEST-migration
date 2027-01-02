@@ -107,6 +107,12 @@ public final class TaxYearParams {
         return one("tax_other_params", year, (rs, n) -> rs.getBigDecimal("arrears_irpf_rate"));
     }
 
+    /** Gastos genéricos que se restan al rendimiento de un autónomo (LGSS art. 308), en %. */
+    public BigDecimal retaGenericPct(int year, boolean corporate) {
+        return one("tax_other_params", year, (rs, n) ->
+                rs.getBigDecimal(corporate ? "reta_generic_corporate_pct" : "reta_generic_pct"));
+    }
+
     /**
      * Cifra de negocios de un año: la mayor entre facturas emitidas y ventas del
      * diario, porque hay empresas que solo llevan una de las dos cosas aquí.
