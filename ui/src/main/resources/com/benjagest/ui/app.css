@@ -666,6 +666,87 @@
     -fx-background-color: #d7eff6;
 }
 
+/* TRB-R - fila de mes: entre la de cliente y la de trabajo. */
+.data-table .tree-table-row-cell.worklog-month-row {
+    -fx-background-color: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.data-table .tree-table-row-cell.worklog-month-row:selected {
+    -fx-background-color: #d7eff6;
+}
+
+/* Accion secundaria: la principal (Facturar, Nuevo trabajo) es la unica azul. */
+.worklog-quiet-button,
+.worklog-view-button {
+    -fx-background-color: #ffffff;
+    -fx-text-fill: #334155;
+    -fx-font-weight: 600;
+    -fx-padding: 9 14;
+    -fx-background-radius: 6;
+    -fx-border-color: #cbd5e1;
+    -fx-border-radius: 6;
+    -fx-cursor: hand;
+}
+
+.worklog-quiet-button .font-icon {
+    -fx-icon-color: #334155;
+}
+
+.worklog-quiet-button:hover,
+.worklog-view-button:hover {
+    -fx-background-color: #eef3f8;
+}
+
+.worklog-view-button:selected {
+    -fx-background-color: #dbeafe;
+    -fx-text-fill: #1d4ed8;
+    -fx-border-color: #93c5fd;
+}
+
+.worklog-selection-bar {
+    -fx-background-color: #eef4fb;
+    -fx-background-radius: 8;
+    -fx-padding: 6 8 6 14;
+    -fx-min-height: 52;
+    -fx-pref-height: 52;
+}
+
+.worklog-selection-bar .label {
+    -fx-text-fill: #0f172a;
+}
+
+.worklog-form-total {
+    -fx-font-size: 16px;
+    -fx-font-weight: 800;
+    -fx-text-fill: #0f172a;
+}
+
+.worklog-pill {
+    -fx-font-size: 11px;
+    -fx-font-weight: 800;
+    -fx-padding: 3 10;
+    -fx-background-radius: 999;
+    -fx-background-color: #eef2f7;
+    -fx-text-fill: #475569;
+}
+
+.worklog-pill-submitted,
+.worklog-pill-pending {
+    -fx-background-color: #fef3c7;
+    -fx-text-fill: #92400e;
+}
+
+.worklog-pill-approved {
+    -fx-background-color: #dbeafe;
+    -fx-text-fill: #1d4ed8;
+}
+
+.worklog-pill-billed {
+    -fx-background-color: #dcfce7;
+    -fx-text-fill: #166534;
+}
+
 .calendar-modes {
     -fx-background-color: #ffffff;
     -fx-background-radius: 12;

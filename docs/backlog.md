@@ -18,7 +18,15 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **Última actualización: 2027-01-02 — v0.1.94 — UPD-AVISO.** Instalada y confirmada por Benjamin (*"se ha abierto bien"*). El aviso en una actualización real se verá en la próxima versión. Aviso en pantalla mientras BENJAGEST se actualiza (4 pasos, sin botones ni X).
+> **Última actualización: 2027-01-02 — SIN PUBLICAR (irá en la 0.1.95) — TRB-R, rediseño de Trabajos.**
+>
+> - Diseño: [`2027-01-02-trabajos-rediseno-design.md`](superpowers/specs/2027-01-02-trabajos-rediseno-design.md). La pantalla sale del archivo principal a `WorkLogsScreen`.
+> - Cifras arriba, filtro por año, cliente > mes > trabajo con subtotales, factura de cada trabajo, "Guardar y otro". Fuera de Mi gestión; sigue en el menú y en las fichas de clientes.
+> - Cambia TRB-G4 y TRB-G5 con el visto bueno de Benjamin: abre en el año en curso y el cliente muestra sus meses.
+> - **Arreglado**: editar un parte borraba los minutos del empleado; la lista no se refrescaba al borrar la factura borrador; el botón de crear tarifa decía "Nuevo trabajo".
+> - **Verificado** en la app real contra una base de prueba: alta, repetir, editar, aprobar, borrar, facturar, abrir borrador y PDF, refresco, año vacío, ES/EN y 1000 px de ancho. Suite del servidor: 380 pruebas, 0 fallos, 5 omitidas.
+
+> **Anterior: 2027-01-02 — v0.1.94 — UPD-AVISO.** Instalada y confirmada por Benjamin (*"se ha abierto bien"*). El aviso en una actualización real se verá en la próxima versión. Aviso en pantalla mientras BENJAGEST se actualiza (4 pasos, sin botones ni X).
 >
 > - Diseño: [`2027-01-02-aviso-actualizacion-design.md`](superpowers/specs/2027-01-02-aviso-actualizacion-design.md).
 > - **Se verá por primera vez en la actualización SIGUIENTE a la versión que lo incluya**: lo lanza la versión que se cierra.

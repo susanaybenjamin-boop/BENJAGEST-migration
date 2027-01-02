@@ -51,10 +51,12 @@ public class WorkLogService {
                    w.customer_id, c.legal_name AS customer_name,
                    COALESCE(w.description, '') AS description,
                    w.is_billable, w.billing_unit, w.quantity, w.unit_price,
-                   w.billable_amount, w.status, w.billed_invoice_line_id
+                   w.billable_amount, w.status, w.billed_invoice_line_id,
+                   w.invoice_id, si.invoice_number, si.status AS invoice_status
               FROM work_logs w
               LEFT JOIN employees e ON e.id = w.employee_id
               LEFT JOIN customers c ON c.id = w.customer_id
+              LEFT JOIN sales_invoices si ON si.id = w.invoice_id AND si.company_id = w.company_id
             """;
 
     private final org.springframework.jdbc.core.RowMapper<WorkLog> mapper = (rs, i) -> new WorkLog(
@@ -65,7 +67,8 @@ public class WorkLogService {
             rs.getString("description"), rs.getBoolean("is_billable"),
             rs.getString("billing_unit"), rs.getBigDecimal("quantity"), rs.getBigDecimal("unit_price"),
             rs.getBigDecimal("billable_amount"), rs.getString("status"),
-            rs.getString("billed_invoice_line_id"));
+            rs.getString("billed_invoice_line_id"),
+            rs.getString("invoice_id"), rs.getString("invoice_number"), rs.getString("invoice_status"));
 
     /** Lista los trabajos del empleado actual (read-only, para la PWA). */
     public List<WorkLog> listMine(LocalDate from, LocalDate to) {
@@ -151,7 +154,8 @@ public class WorkLogService {
                  WHERE id = ? AND company_id = ?
                 """,
                 blank(req.employeeId()), req.logDate(), req.logDate(),
-                req.minutesWorked() == null ? 0 : req.minutesWorked(),
+                // Sin minutos en la petición se conservan los que apuntó el empleado.
+                req.minutesWorked() == null ? cur.minutesWorked() : req.minutesWorked(),
                 blank(req.customerId()), req.description(),
                 req.isBillable() != null && req.isBillable(),
                 blank(req.billingUnit()), req.quantity(), req.unitPrice(), amount,
@@ -391,7 +395,8 @@ public class WorkLogService {
             String customerId, String customerName, String description,
             boolean billable, String billingUnit,
             BigDecimal quantity, BigDecimal unitPrice, BigDecimal billableAmount,
-            String status, String billedInvoiceLineId
+            String status, String billedInvoiceLineId,
+            String invoiceId, String invoiceNumber, String invoiceStatus
     ) {}
 
     public record UpsertRequest(

@@ -2301,7 +2301,9 @@ public class AltaApiClient {
                 textField(obj, "description"), boolField(obj, "billable"),
                 textField(obj, "billingUnit"), bigDecField(obj, "quantity"), bigDecField(obj, "unitPrice"),
                 bigDecField(obj, "billableAmount"), textField(obj, "status"),
-                textField(obj, "billedInvoiceLineId"));
+                textField(obj, "billedInvoiceLineId"),
+                textField(obj, "invoiceId"), textField(obj, "invoiceNumber"),
+                textField(obj, "invoiceStatus"));
     }
 
     // ============================================================
