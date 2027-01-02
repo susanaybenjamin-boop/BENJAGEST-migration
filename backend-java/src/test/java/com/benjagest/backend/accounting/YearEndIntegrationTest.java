@@ -131,7 +131,7 @@ class YearEndIntegrationTest {
         eq("750", v.resultAmount());
         eq("0", v.taxAmount());
         when(regimes.resolve(any())).thenReturn(TaxRegimeResolver.Regime.SOCIEDAD);
-        eq("187.50", closes.precalculate(Y).taxAmount());
+        eq("142.50", closes.precalculate(Y).taxAmount());
     }
 
     @Test

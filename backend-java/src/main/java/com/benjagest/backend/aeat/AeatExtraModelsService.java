@@ -1,6 +1,7 @@
 package com.benjagest.backend.aeat;
 
 import com.benjagest.backend.auth.CurrentUserService;
+import com.benjagest.backend.params.TaxYearParams;
 import com.benjagest.backend.tenant.TenantContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -49,22 +50,12 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class AeatExtraModelsService {
 
-    /** Umbral del modelo 347 — operaciones que individualmente superan 3.005,06€ anuales. */
-    public static final BigDecimal THRESHOLD_347 = new BigDecimal("3005.06");
-
-    // Modelo 130 — parametros legales (art. 30 Reglamento IRPF + modelo 130).
-    // Estimacion directa SIMPLIFICADA: 5% de gastos de dificil justificacion
-    // sobre el rendimiento neto positivo, con tope de 2.000 EUR anuales.
-    // El pago fraccionado es el 20% del rendimiento neto. Son constantes
-    // legales estables; si cambian, es una edicion de una linea.
-    private static final BigDecimal GASTOS_DIFICIL_JUSTIFICACION_PCT = new BigDecimal("0.05");
-    private static final BigDecimal GASTOS_DIFICIL_JUSTIFICACION_TOPE = new BigDecimal("2000");
-    private static final BigDecimal MODELO_130_TIPO = new BigDecimal("0.20");
-
     private final JdbcTemplate jdbcTemplate;
     private final TenantContext tenantContext;
     private final ObjectMapper objectMapper;
     private final CurrentUserService currentUserService;
+    /** PAR — umbral del 347 y reglas del 130, por año y editables. */
+    private final TaxYearParams yearParams;
 
     public AeatExtraModelsService(JdbcTemplate jdbcTemplate, TenantContext tenantContext,
                                     ObjectMapper objectMapper,
@@ -73,6 +64,7 @@ public class AeatExtraModelsService {
         this.tenantContext = tenantContext;
         this.objectMapper = objectMapper;
         this.currentUserService = currentUserService;
+        this.yearParams = new TaxYearParams(jdbcTemplate);
     }
 
     // ====================================================================
@@ -142,17 +134,18 @@ public class AeatExtraModelsService {
                     .add((LocalDate) r[2], (BigDecimal) r[3]);
         }
 
-        // Filtrar por umbral 3.005,06€.
+        // Filtrar por el umbral del año (3.005,06 EUR desde hace años).
+        BigDecimal threshold = yearParams.threshold347(year);
         List<Model347Row> rows = new ArrayList<>();
         for (Map.Entry<String, NifTotals> e : bySupplier.entrySet()) {
-            if (e.getValue().total.compareTo(THRESHOLD_347) > 0) {
+            if (e.getValue().total.compareTo(threshold) > 0) {
                 NifTotals t = e.getValue();
                 rows.add(new Model347Row("A", t.nif, t.name,
                         t.q1, t.q2, t.q3, t.q4, t.total));
             }
         }
         for (Map.Entry<String, NifTotals> e : byCustomer.entrySet()) {
-            if (e.getValue().total.compareTo(THRESHOLD_347) > 0) {
+            if (e.getValue().total.compareTo(threshold) > 0) {
                 NifTotals t = e.getValue();
                 rows.add(new Model347Row("B", t.nif, t.name,
                         t.q1, t.q2, t.q3, t.q4, t.total));
@@ -160,10 +153,10 @@ public class AeatExtraModelsService {
         }
 
         BigDecimal totalAdquisiciones = bySupplier.values().stream()
-                .filter(t -> t.total.compareTo(THRESHOLD_347) > 0)
+                .filter(t -> t.total.compareTo(threshold) > 0)
                 .map(t -> t.total).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalEntregas = byCustomer.values().stream()
-                .filter(t -> t.total.compareTo(THRESHOLD_347) > 0)
+                .filter(t -> t.total.compareTo(threshold) > 0)
                 .map(t -> t.total).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         Model347View view = new Model347View(year, rows.size(),
@@ -1161,14 +1154,36 @@ public class AeatExtraModelsService {
                    AND status IN ('PRESENTED', 'PAID')
                 """, BigDecimal.class, companyId, year, quarter);
 
-        Model130Calc calc = compute130(ingresos, gastos, retenciones, pagosPrevios);
+        TaxYearParams.Applied130 applied = yearParams.model130(companyId, year, quarter);
+        // El tipo elegido en un trimestre ya presentado vale para todo el año.
+        BigDecimal kept = quarter > 1 ? presented130Rate(companyId, year, quarter) : null;
+        if (kept != null) applied = applied.withRate(kept);
+        Model130Calc calc = compute130(ingresos, gastos, retenciones, pagosPrevios, applied.rules());
 
         Model130View view = new Model130View(year, quarter,
                 ingresos, gastos,
                 calc.gastosDificilJustificacion(), calc.rendimientoNeto(), calc.cuota(),
-                retenciones, pagosPrevios, calc.pago());
+                retenciones, pagosPrevios, calc.pago(),
+                applied.rules().hardExpensePct(), applied.rules().hardExpenseCap(),
+                applied.rules().rate(), applied.generalRate(), applied.reducedRate(),
+                applied.turnoverLimit(), applied.turnoverYear(), applied.turnover(), kept != null);
         if (persist) persistFiling("130", year, quarter, view, calc.pago());
         return view;
+    }
+
+    /** Tipo guardado en el último 130 presentado antes de {@code quarter}; null si no consta. */
+    private BigDecimal presented130Rate(String companyId, int year, int quarter) {
+        for (String json : jdbcTemplate.queryForList("""
+                SELECT data FROM tax_filings
+                 WHERE company_id = ? AND tax_model_code = '130'
+                   AND period_year = ? AND period_quarter < ?
+                   AND status IN ('PRESENTED', 'PAID') AND data IS NOT NULL
+                 ORDER BY period_quarter DESC
+                """, String.class, companyId, year, quarter)) {
+            BigDecimal rate = jsonNum(json, "tipo");
+            if (rate != null && rate.signum() > 0) return rate;
+        }
+        return null;
     }
 
     /**
@@ -1204,9 +1219,9 @@ public class AeatExtraModelsService {
      *
      * <pre>
      *   rendimiento previo   = ingresos - gastos
-     *   gastos dificil just. = 5% del rendimiento previo POSITIVO, tope 2.000 EUR
+     *   gastos dificil just. = % del año sobre el rendimiento previo POSITIVO, con tope
      *   rendimiento neto     = rendimiento previo - gastos dificil just.
-     *   cuota                = 20% del rendimiento neto POSITIVO
+     *   cuota                = tipo del año sobre el rendimiento neto POSITIVO
      *   pago                 = cuota - retenciones - pagos fraccionados previos
      *   resultado            = max(pago, 0)   (un trimestre negativo se
      *                          declara 0; lo negativo se arrastra por la
@@ -1214,10 +1229,13 @@ public class AeatExtraModelsService {
      * </pre>
      *
      * Los importes de entrada son ACUMULADOS del año hasta el trimestre;
-     * el tope de 2.000 EUR es anual y se aplica sobre el acumulado.
+     * el tope es anual y se aplica sobre el acumulado. Las reglas salen de
+     * {@link TaxYearParams#model130}: cambian por año y, en 2026, por trimestre.
      */
     public static Model130Calc compute130(BigDecimal ingresos, BigDecimal gastos,
-                                          BigDecimal retenciones, BigDecimal pagosPrevios) {
+                                          BigDecimal retenciones, BigDecimal pagosPrevios,
+                                          TaxYearParams.Rules130 rules) {
+        BigDecimal hundred = BigDecimal.valueOf(100);
         BigDecimal ing = nz(ingresos);
         BigDecimal gas = nz(gastos);
         BigDecimal ret = nz(retenciones);
@@ -1226,15 +1244,12 @@ public class AeatExtraModelsService {
         BigDecimal rendimientoPrevio = ing.subtract(gas);
         BigDecimal gastosDificil = BigDecimal.ZERO;
         if (rendimientoPrevio.signum() > 0) {
-            gastosDificil = rendimientoPrevio.multiply(GASTOS_DIFICIL_JUSTIFICACION_PCT)
-                    .setScale(2, RoundingMode.HALF_UP);
-            if (gastosDificil.compareTo(GASTOS_DIFICIL_JUSTIFICACION_TOPE) > 0) {
-                gastosDificil = GASTOS_DIFICIL_JUSTIFICACION_TOPE;
-            }
+            gastosDificil = rendimientoPrevio.multiply(rules.hardExpensePct())
+                    .divide(hundred, 2, RoundingMode.HALF_UP).min(rules.hardExpenseCap());
         }
         BigDecimal rendimientoNeto = rendimientoPrevio.subtract(gastosDificil);
         BigDecimal cuota = rendimientoNeto.signum() > 0
-                ? rendimientoNeto.multiply(MODELO_130_TIPO).setScale(2, RoundingMode.HALF_UP)
+                ? rendimientoNeto.multiply(rules.rate()).divide(hundred, 2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO;
         BigDecimal pago = cuota.subtract(ret).subtract(prev).setScale(2, RoundingMode.HALF_UP);
         if (pago.signum() < 0) pago = BigDecimal.ZERO;
@@ -1442,6 +1457,11 @@ public class AeatExtraModelsService {
             BigDecimal gastosDificilJustificacion,
             BigDecimal rendimientoNeto, BigDecimal cuota,
             BigDecimal retenciones, BigDecimal pagosPrevios,
-            BigDecimal pago
+            BigDecimal pago,
+            // PAR: reglas aplicadas y por qué (cifra de negocios de referencia).
+            BigDecimal hardExpensePct, BigDecimal hardExpenseCap,
+            BigDecimal tipo, BigDecimal tipoGeneral, BigDecimal tipoReducido,
+            BigDecimal limiteCifraNegocios, int anioCifraNegocios, BigDecimal cifraNegocios,
+            boolean tipoMantenido
     ) {}
 }

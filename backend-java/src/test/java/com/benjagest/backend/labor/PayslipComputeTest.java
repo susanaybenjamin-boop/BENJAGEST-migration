@@ -71,7 +71,7 @@ class PayslipComputeTest {
                 false, null, false, null,
                 () -> { throw new AssertionError("overtimeRates no debe usarse"); },
                 null,
-                () -> { throw new AssertionError("irpfFallback no debe usarse"); });
+                () -> { throw new AssertionError("irpfFallback no debe usarse"); }, List.of());
     }
 
     @Test
@@ -147,7 +147,7 @@ class PayslipComputeTest {
                 false, null, false, null,
                 () -> { throw new AssertionError("overtimeRates no debe usarse"); },
                 null,
-                () -> { throw new AssertionError("irpfFallback no debe usarse"); }));
+                () -> { throw new AssertionError("irpfFallback no debe usarse"); }, List.of()));
         assertAmount("1834.87", c.gross());
         // Base: (21000 + 199,16×12)/12 = 1.949,16.
         assertAmount("1949.16", c.cotizationBase());
@@ -168,7 +168,7 @@ class PayslipComputeTest {
                 false, null, false, null,
                 () -> { throw new AssertionError("overtimeRates no debe usarse"); },
                 null,
-                () -> { throw new AssertionError("irpfFallback no debe usarse"); }));
+                () -> { throw new AssertionError("irpfFallback no debe usarse"); }, List.of()));
         assertAmount("817.86", c.gross());
     }
 
@@ -186,10 +186,29 @@ class PayslipComputeTest {
                 false, null, false, null,
                 () -> { throw new AssertionError("overtimeRates no debe usarse"); },
                 null,
-                () -> bd("0.02")));
+                () -> bd("0.02"), List.of()));
         // La base es el importe cotizable del finiquito, NO la mínima mensual.
         assertAmount("96.30", c.cotizationBase());
         // SS trabajador ~6,50% de 96,30 = 6,26 (no 93). Líquido positivo.
         assertEquals(1, c.net().signum(), "el líquido del finiquito es positivo, no negativo");
+    }
+
+    @Test
+    void cuotaDeSolidaridad_2026_repartidaPorTramos() {
+        // Base 10.000 con máxima 5.101,20: 510,12 + 2.040,48 + 2.348,20 de exceso.
+        var s = PayslipService.solidarity(bd("10000"), bd("5101.20"), List.of(
+                new SsContributionRatesService.SolidarityBand(bd("0"), bd("0.96"), bd("0.19")),
+                new SsContributionRatesService.SolidarityBand(bd("10"), bd("1.04"), bd("0.21")),
+                new SsContributionRatesService.SolidarityBand(bd("50"), bd("1.22"), bd("0.24"))));
+        assertAmount("4898.80", s.base());
+        // Empresa 4,90 + 21,22 + 28,65; trabajador 0,97 + 4,29 + 5,64.
+        assertAmount("54.77", s.employer());
+        assertAmount("10.90", s.employee());
+    }
+
+    @Test
+    void cuotaDeSolidaridad_noExisteHastaLaBaseMaxima() {
+        var bands = List.of(new SsContributionRatesService.SolidarityBand(bd("0"), bd("0.96"), bd("0.19")));
+        assertAmount("0", PayslipService.solidarity(bd("5101.20"), bd("5101.20"), bands).base());
     }
 }

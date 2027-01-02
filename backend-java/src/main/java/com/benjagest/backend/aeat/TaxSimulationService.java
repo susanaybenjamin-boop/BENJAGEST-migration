@@ -229,7 +229,9 @@ public class TaxSimulationService {
                                     BigDecimal extraExpense) {
         return AeatExtraModelsService.compute130(
                 v130.ingresos(), nz(v130.gastos()).add(nz(extraExpense)),
-                v130.retenciones(), v130.pagosPrevios()).pago();
+                v130.retenciones(), v130.pagosPrevios(),
+                new com.benjagest.backend.params.TaxYearParams.Rules130(
+                        v130.hardExpensePct(), v130.hardExpenseCap(), v130.tipo())).pago();
     }
 
     /**

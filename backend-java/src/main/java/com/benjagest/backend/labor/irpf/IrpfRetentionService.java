@@ -167,7 +167,7 @@ public class IrpfRetentionService {
         // 4) Cuota de retención = escala(base) − escala(min(mpf, base)).
         double cuota1 = applyScale(base, brackets);
         double cuota2 = applyScale(Math.min(mpf, base), brackets);
-        double cuota = Math.max(0, cuota1 - cuota2);
+        double cuota = Math.max(0, cuota1 - cuota2 - p.smiReduction(gross));
 
         // art. 85.3: para rentas <= cap, la cuota no supera el limitRate% de
         // (retribución − mínimo excluido). Suaviza el salto al salir del exento.
@@ -177,10 +177,10 @@ public class IrpfRetentionService {
             if (cuota > limite) cuota = limite;
         }
 
-        // Minoración por préstamo vivienda anterior a 2013 (rentas < 33.007,2).
-        // El algoritmo AEAT trunca la minoración (2% de la retribución).
-        if (m != null && m.mortgageBefore2013() && gross < 33007.20) {
-            double minopago = Math.floor(gross * 0.02 * 100.0) / 100.0; // TRUNCAR 2 dec.
+        // Minoración por préstamo vivienda anterior a 2013 (rentas bajo el límite del año).
+        // El algoritmo AEAT trunca la minoración (% del año sobre la retribución).
+        if (m != null && m.mortgageBefore2013() && gross < p.mortgageIncomeLimit) {
+            double minopago = Math.floor(gross * p.mortgageRate) / 100.0; // TRUNCAR 2 dec.
             cuota -= minopago;
             if (cuota < 0) cuota = 0;
         }
@@ -188,11 +188,24 @@ public class IrpfRetentionService {
         // 5) Tipo de retención. El algoritmo AEAT TRUNCA el tipo a 2 decimales.
         double tipo = cuota / gross * 100.0;
         BigDecimal tipoBd = BigDecimal.valueOf(tipo).setScale(2, RoundingMode.DOWN);
-        if (m != null && m.contractUnderYear() && tipoBd.compareTo(BigDecimal.valueOf(2)) < 0) {
-            tipoBd = BigDecimal.valueOf(2).setScale(2);
+        BigDecimal shortMin = BigDecimal.valueOf(p.shortContractMinRate).setScale(2, RoundingMode.HALF_UP);
+        if (m != null && m.contractUnderYear() && tipoBd.compareTo(shortMin) < 0) {
+            tipoBd = shortMin;
         }
         if (tipoBd.signum() < 0) tipoBd = BigDecimal.ZERO.setScale(2);
         return tipoBd;
+    }
+
+    /**
+     * PAR — Tipo medio (%) de aplicar la escala del año al bruto, sin mínimos ni
+     * reducciones. Es la estimación cuando el trabajador no tiene modelo 145 ni %
+     * en el contrato. Usa la última escala cargada: nunca 0 % por faltar un año.
+     */
+    public BigDecimal progressivePercent(BigDecimal gross, int year) {
+        if (gross == null || gross.signum() <= 0) return BigDecimal.ZERO;
+        double g = gross.doubleValue();
+        return BigDecimal.valueOf(applyScale(g, loadBrackets(year)) / g * 100.0)
+                .setScale(2, RoundingMode.HALF_UP);
     }
 
     private double applyScale(double amount, List<double[]> brackets) {
@@ -222,7 +235,7 @@ public class IrpfRetentionService {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
                     "No hay escala de IRPF configurada para " + year + " ni años anteriores."
-                    + " Configúrala en Laboral → Parámetros IRPF.");
+                    + " Ponla en Parámetros por año → Escala de IRPF.");
         }
         return rows;
     }
@@ -279,13 +292,20 @@ public class IrpfRetentionService {
                     p.moreThan2Desc = rs.getDouble("reduction_more_than_2_desc");
                     p.limitRate = rs.getDouble("limit_rate");
                     p.limitIncomeCap = rs.getDouble("limit_income_cap");
+                    p.smiMax = rs.getDouble("smi_reduction_max");
+                    p.smiThreshold1 = rs.getDouble("smi_reduction_threshold1");
+                    p.smiFactor = rs.getDouble("smi_reduction_factor");
+                    p.smiThreshold2 = rs.getDouble("smi_reduction_threshold2");
+                    p.mortgageIncomeLimit = rs.getDouble("mortgage_income_limit");
+                    p.mortgageRate = rs.getDouble("mortgage_rate");
+                    p.shortContractMinRate = rs.getDouble("short_contract_min_rate");
                     return p;
                 }, year)
                 .stream().findFirst().orElseThrow(() ->
                         new org.springframework.web.server.ResponseStatusException(
                                 org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
                                 "No hay parámetros de IRPF configurados para " + year
-                                + " ni años anteriores. Configúralos en Laboral → Parámetros IRPF."));
+                                + " ni años anteriores. Ponlos en Parámetros por año → Mínimos y reducciones."));
     }
 
     private static String blank(String v) { return v == null || v.isBlank() ? null : v.trim(); }
@@ -301,194 +321,18 @@ public class IrpfRetentionService {
         // Reducción por más de dos descendientes (art. 83.3 RIRPF).
         double moreThan2Desc = 600;
         double limitRate = 43, limitIncomeCap = 35200;
+        // PAR (V186): reducción para sueldos bajos y valores que iban en el código.
+        double smiMax, smiThreshold1, smiFactor, smiThreshold2;
+        double mortgageIncomeLimit, mortgageRate, shortContractMinRate;
+
+        /** Reducción de la cuota para sueldos cercanos al SMI (art. 85.3 RIRPF, desde 2027). */
+        double smiReduction(double gross) {
+            if (smiMax <= 0 || gross >= smiThreshold2) return 0;
+            return Math.max(0, gross <= smiThreshold1 ? smiMax
+                    : smiMax - smiFactor * (gross - smiThreshold1));
+        }
         // N3 — defaults2026() eliminado: los parámetros viven en BD (V113). Si no
         // hay fila para el año, loadParams() falla de forma ruidosa (no a fuego).
-    }
-
-    // ===== Administración de parámetros IRPF por año (punto 2) =====
-
-    public record Bracket(BigDecimal lowerLimit, BigDecimal rate) {}
-
-    public List<Integer> listParamYears() {
-        return jdbc.query("SELECT year FROM irpf_retention_params ORDER BY year DESC",
-                (rs, n) -> rs.getInt("year"));
-    }
-
-    public List<Bracket> listBrackets(int year) {
-        return jdbc.query("""
-                SELECT lower_limit, rate FROM irpf_retention_brackets
-                 WHERE year = ? ORDER BY lower_limit
-                """, (rs, n) -> new Bracket(rs.getBigDecimal("lower_limit"), rs.getBigDecimal("rate")), year);
-    }
-
-    @Transactional
-    public void replaceBrackets(int year, List<Bracket> brackets) {
-        jdbc.update("DELETE FROM irpf_retention_brackets WHERE year = ?", year);
-        if (brackets == null) return;
-        for (Bracket b : brackets) {
-            if (b.lowerLimit() == null || b.rate() == null) continue;
-            jdbc.update("INSERT INTO irpf_retention_brackets (year, lower_limit, rate) VALUES (?, ?, ?)",
-                    year, b.lowerLimit(), b.rate());
-        }
-    }
-
-    /** Clona toda la configuración IRPF (escala + parámetros + mínimos exentos)
-     *  del último año disponible a {@code toYear}, para arrancar un año nuevo. */
-    @Transactional
-    public void cloneYear(int toYear) {
-        Integer from = jdbc.query(
-                "SELECT MAX(year) y FROM irpf_retention_params WHERE year < ?",
-                (rs, n) -> (Integer) rs.getObject("y"), toYear).stream().findFirst().orElse(null);
-        if (from == null) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.CONFLICT, "No hay un año previo que clonar");
-        }
-        jdbc.update("DELETE FROM irpf_retention_brackets WHERE year = ?", toYear);
-        jdbc.update("""
-                INSERT INTO irpf_retention_brackets (year, lower_limit, rate)
-                SELECT ?, lower_limit, rate FROM irpf_retention_brackets WHERE year = ?
-                """, toYear, from);
-        jdbc.update("DELETE FROM irpf_exempt_thresholds WHERE year = ?", toYear);
-        jdbc.update("""
-                INSERT INTO irpf_exempt_thresholds (year, situation, children, threshold)
-                SELECT ?, situation, children, threshold FROM irpf_exempt_thresholds WHERE year = ?
-                """, toYear, from);
-        jdbc.update("DELETE FROM irpf_retention_params WHERE year = ?", toYear);
-        jdbc.update("""
-                INSERT INTO irpf_retention_params
-                    (year, personal_min, personal_over65, personal_over75, descendant_1,
-                     descendant_2, descendant_3, descendant_4plus, descendant_under3,
-                     ascendant_over65, ascendant_over75, disability_33, disability_65,
-                     disability_mobility, expense_deduction, work_reduction_max,
-                     work_reduction_threshold1, work_reduction_threshold2, work_reduction_factor,
-                     work_reduction_max2, work_reduction_threshold3, work_reduction_factor2,
-                     reduction_more_than_2_desc,
-                     limit_rate, limit_income_cap, legal_reference)
-                SELECT ?, personal_min, personal_over65, personal_over75, descendant_1,
-                     descendant_2, descendant_3, descendant_4plus, descendant_under3,
-                     ascendant_over65, ascendant_over75, disability_33, disability_65,
-                     disability_mobility, expense_deduction, work_reduction_max,
-                     work_reduction_threshold1, work_reduction_threshold2, work_reduction_factor,
-                     work_reduction_max2, work_reduction_threshold3, work_reduction_factor2,
-                     reduction_more_than_2_desc,
-                     limit_rate, limit_income_cap, legal_reference
-                  FROM irpf_retention_params WHERE year = ?
-                """, toYear, from);
-    }
-
-    /** Parámetros (mínimos y reducciones) editables de un año. */
-    public record RetentionParams(
-            BigDecimal personalMin, BigDecimal personalOver65, BigDecimal personalOver75,
-            BigDecimal desc1, BigDecimal desc2, BigDecimal desc3, BigDecimal desc4plus, BigDecimal descUnder3,
-            BigDecimal ascOver65, BigDecimal ascOver75,
-            BigDecimal disability33, BigDecimal disability65, BigDecimal disabilityMobility,
-            BigDecimal expenseDeduction, BigDecimal workMax, BigDecimal workThreshold1,
-            BigDecimal workThreshold2, BigDecimal workFactor,
-            BigDecimal workMax2, BigDecimal workThreshold3, BigDecimal workFactor2,
-            BigDecimal moreThan2Desc, BigDecimal limitRate, BigDecimal limitIncomeCap) {}
-
-    /** Lee los parámetros del año (exacto si existe; si no, el último año <=). */
-    public RetentionParams getParams(int year) {
-        return jdbc.query("""
-                SELECT * FROM irpf_retention_params
-                 WHERE year = (SELECT MAX(year) FROM irpf_retention_params WHERE year <= ?)
-                """,
-                (rs, n) -> new RetentionParams(
-                        rs.getBigDecimal("personal_min"), rs.getBigDecimal("personal_over65"),
-                        rs.getBigDecimal("personal_over75"),
-                        rs.getBigDecimal("descendant_1"), rs.getBigDecimal("descendant_2"),
-                        rs.getBigDecimal("descendant_3"), rs.getBigDecimal("descendant_4plus"),
-                        rs.getBigDecimal("descendant_under3"),
-                        rs.getBigDecimal("ascendant_over65"), rs.getBigDecimal("ascendant_over75"),
-                        rs.getBigDecimal("disability_33"), rs.getBigDecimal("disability_65"),
-                        rs.getBigDecimal("disability_mobility"),
-                        rs.getBigDecimal("expense_deduction"), rs.getBigDecimal("work_reduction_max"),
-                        rs.getBigDecimal("work_reduction_threshold1"), rs.getBigDecimal("work_reduction_threshold2"),
-                        rs.getBigDecimal("work_reduction_factor"),
-                        rs.getBigDecimal("work_reduction_max2"), rs.getBigDecimal("work_reduction_threshold3"),
-                        rs.getBigDecimal("work_reduction_factor2"),
-                        rs.getBigDecimal("reduction_more_than_2_desc"),
-                        rs.getBigDecimal("limit_rate"), rs.getBigDecimal("limit_income_cap")),
-                year).stream().findFirst().orElse(null);
-    }
-
-    @Transactional
-    public void saveParams(int year, RetentionParams p) {
-        jdbc.update("""
-                INSERT INTO irpf_retention_params
-                    (year, personal_min, personal_over65, personal_over75, descendant_1,
-                     descendant_2, descendant_3, descendant_4plus, descendant_under3,
-                     ascendant_over65, ascendant_over75, disability_33, disability_65,
-                     disability_mobility, expense_deduction, work_reduction_max,
-                     work_reduction_threshold1, work_reduction_threshold2, work_reduction_factor,
-                     work_reduction_max2, work_reduction_threshold3, work_reduction_factor2,
-                     reduction_more_than_2_desc, limit_rate, limit_income_cap, legal_reference)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                        'Editado en la aplicación')
-                ON DUPLICATE KEY UPDATE
-                     personal_min = VALUES(personal_min), personal_over65 = VALUES(personal_over65),
-                     personal_over75 = VALUES(personal_over75), descendant_1 = VALUES(descendant_1),
-                     descendant_2 = VALUES(descendant_2), descendant_3 = VALUES(descendant_3),
-                     descendant_4plus = VALUES(descendant_4plus), descendant_under3 = VALUES(descendant_under3),
-                     ascendant_over65 = VALUES(ascendant_over65), ascendant_over75 = VALUES(ascendant_over75),
-                     disability_33 = VALUES(disability_33), disability_65 = VALUES(disability_65),
-                     disability_mobility = VALUES(disability_mobility), expense_deduction = VALUES(expense_deduction),
-                     work_reduction_max = VALUES(work_reduction_max),
-                     work_reduction_threshold1 = VALUES(work_reduction_threshold1),
-                     work_reduction_threshold2 = VALUES(work_reduction_threshold2),
-                     work_reduction_factor = VALUES(work_reduction_factor),
-                     work_reduction_max2 = VALUES(work_reduction_max2),
-                     work_reduction_threshold3 = VALUES(work_reduction_threshold3),
-                     work_reduction_factor2 = VALUES(work_reduction_factor2),
-                     reduction_more_than_2_desc = VALUES(reduction_more_than_2_desc),
-                     limit_rate = VALUES(limit_rate), limit_income_cap = VALUES(limit_income_cap)
-                """,
-                year, p.personalMin(), p.personalOver65(), p.personalOver75(),
-                p.desc1(), p.desc2(), p.desc3(), p.desc4plus(), p.descUnder3(),
-                p.ascOver65(), p.ascOver75(), p.disability33(), p.disability65(), p.disabilityMobility(),
-                p.expenseDeduction(), p.workMax(), p.workThreshold1(), p.workThreshold2(), p.workFactor(),
-                p.workMax2(), p.workThreshold3(), p.workFactor2(),
-                p.moreThan2Desc(), p.limitRate(), p.limitIncomeCap());
-    }
-
-    @RestController
-    @RequestMapping("/api/labor/irpf-params")
-    @RequiresModule("labor")
-    @RequiresRole({"OWNER", "ADMIN", "ACCOUNTANT", "EMPLOYEE"})
-    public static class ParamsController {
-        private final IrpfRetentionService service;
-
-        public ParamsController(IrpfRetentionService service) { this.service = service; }
-
-        @GetMapping("/years")
-        public List<Integer> years() { return service.listParamYears(); }
-
-        @GetMapping("/brackets/{year}")
-        public List<Bracket> brackets(@PathVariable("year") int year) { return service.listBrackets(year); }
-
-        @GetMapping("/params/{year}")
-        public RetentionParams params(@PathVariable("year") int year) { return service.getParams(year); }
-
-        @PostMapping("/params/{year}")
-        @RequiresRole({"OWNER", "ADMIN", "ACCOUNTANT"})
-        public RetentionParams saveParams(@PathVariable("year") int year, @RequestBody RetentionParams p) {
-            service.saveParams(year, p);
-            return service.getParams(year);
-        }
-
-        @PostMapping("/brackets/{year}")
-        @RequiresRole({"OWNER", "ADMIN", "ACCOUNTANT"})
-        public List<Bracket> saveBrackets(@PathVariable("year") int year, @RequestBody List<Bracket> b) {
-            service.replaceBrackets(year, b);
-            return service.listBrackets(year);
-        }
-
-        @PostMapping("/clone/{year}")
-        @RequiresRole({"OWNER", "ADMIN", "ACCOUNTANT"})
-        public List<Integer> clone(@PathVariable("year") int year) {
-            service.cloneYear(year);
-            return service.listParamYears();
-        }
     }
 
     @RestController

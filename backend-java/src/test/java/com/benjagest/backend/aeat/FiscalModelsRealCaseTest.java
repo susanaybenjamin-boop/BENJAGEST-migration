@@ -220,6 +220,21 @@ class FiscalModelsRealCaseTest {
                 "obtenido: " + v.ingresos());
     }
 
+    /** PAR: 4T de 2026 al 10 %, y en 2027 se mantiene el tipo ya presentado. */
+    @Test
+    void elCientoTreintaUsaLasReglasDelTrimestreYMantieneElTipoDelAnio() {
+        assertEquals(0, new BigDecimal("10").compareTo(service.generate130(2026, 4, false).hardExpensePct()));
+        assertEquals(0, new BigDecimal("19").compareTo(service.generate130(2027, 2, false).tipo()));
+        jdbc.update("""
+                INSERT INTO tax_filings (id, company_id, tax_model_code, period_year,
+                                         period_quarter, status, total_amount, data)
+                VALUES (UUID(), ?, '130', 2027, 1, 'PRESENTED', 100, '{"tipo":"20"}')
+                """, COMPANY);
+        AeatExtraModelsService.Model130View v = service.generate130(2027, 2, false);
+        assertEquals(0, new BigDecimal("20").compareTo(v.tipo()));
+        assertEquals(true, v.tipoMantenido());
+    }
+
     // ====================================================================
     //  Ayudas
     // ====================================================================

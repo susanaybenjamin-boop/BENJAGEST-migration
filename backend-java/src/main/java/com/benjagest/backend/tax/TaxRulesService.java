@@ -40,7 +40,7 @@ public class TaxRulesService {
                 SELECT year, bracket_order, min_income, max_income,
                        rate_state, rate_regional, notes
                   FROM tax_irpf_brackets
-                 WHERE year = ?
+                 WHERE year = (SELECT MAX(year) FROM tax_irpf_brackets WHERE year <= ?)
                  ORDER BY bracket_order
                 """, (rs, n) -> new IrpfBracket(
                         rs.getInt("year"),
@@ -57,7 +57,7 @@ public class TaxRulesService {
         return jdbcTemplate.query("""
                 SELECT year, vat_type, percent, description, legal_reference
                   FROM tax_vat_history
-                 WHERE year = ?
+                 WHERE year = (SELECT MAX(year) FROM tax_vat_history WHERE year <= ?)
                  ORDER BY vat_type
                 """, (rs, n) -> new VatHistory(
                         rs.getInt("year"),
@@ -72,7 +72,7 @@ public class TaxRulesService {
         return jdbcTemplate.query("""
                 SELECT year, withholding_type, percent, description, legal_reference
                   FROM tax_withholding_history
-                 WHERE year = ?
+                 WHERE year = (SELECT MAX(year) FROM tax_withholding_history WHERE year <= ?)
                  ORDER BY withholding_type
                 """, (rs, n) -> new WithholdingHistory(
                         rs.getInt("year"),
