@@ -8,7 +8,11 @@
 > - **❓ Correo de Google "has compartido datos con BENJAGEST" en cada login con Google.** Causa: la app OAuth (proyecto "My First Project", cliente "BENJAGEST" de escritorio, cuenta `benjagest2026@gmail.com`) está en estado **"Prueba"**, y "Publicar app" está desactivado porque faltan página principal, política de privacidad y dominio autorizado. BENJAGEST NO fuerza el consentimiento en el login (`prompt=select_account`; solo "Conectar Gmail/Calendar" usa `prompt=consent`). Decisión de Benjamin: dejarlo así y borrar el correo; se evita entrando con email + contraseña. Publicarla exigiría una web propia; no merece la pena salvo cambio de planes.
 
 > - **📋 Pendiente a 2027-01-02 (v0.1.95), sin empezar:**
->   - **Valores oficiales de 2027**: tramos RETA, bases de la SS e IRPF. Mientras no se carguen, usa los de 2026.
+>   - **Valores oficiales de 2027 — cargados a mano** el 2027-01-02 desde las pantallas del programa (decisión de Benjamin: sin tocar código). Solo están en SU instalación: una base de datos nueva sigue naciendo con los de 2026, y con los tramos RETA 2026 equivocados de V117.
+>     - Hecho: tramos RETA 2026 corregidos y 2027 creados; tipos de cotización 2027 (MEI 0,17 / 0,83); bases por grupo 2027.
+>     - **Provisional** (proyecto de orden de cotización 2027): base máxima 5.341,20 (también en los tramos RETA 11 y 12) y bases por grupo, que están marcadas "por validar". Cotejar cuando salga la orden definitiva en el BOE.
+>     - **Sin hacer, necesita código**: la nueva reducción de IRPF para rentas bajas (art. 85.3 del Reglamento del IRPF; sin ella se retiene de más en sueldos bajos); las cuotas de formación en alternancia 2027 (no hay pantalla; usa las de 2026: provisionales 38,21 trabajador y 171,03 empresa); las tablas `tax_*` de `TaxRulesService`, que buscan el año exacto y no tienen 2027.
+>     - Detalles vistos: "Clonar a año" de Bases por grupo propone el año actual + 1, y su aviso dice que la nómina no usa la tabla, cuando sí la usa.
 >   - **Facturas de un año sin ejercicio** (p. ej. 2025): se guardan sin asiento y sin avisar.
 >   - **"Crear recurrente"** desde el aviso de Facturación o Compras: pone el total como base y le suma el 21 % de IVA.
 >   - **Balance**: no muestra el resultado del año en curso hasta cerrar.
