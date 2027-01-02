@@ -181,12 +181,14 @@ public class InvoiceFieldsExtractor {
      *   1.234,56   1234,56   1234.56   1,234.56   1234   -1.234,56
      *   con o sin símbolo €/EUR/EURO/Euros.
      */
-    private static final Pattern AMOUNT_PATTERN = Pattern.compile(
-            "(-?\\d{1,3}(?:\\.\\d{3})+,\\d{2}" +   // 1.234,56
+    static final String AMOUNT_NUMBER =
+            "-?\\d{1,3}(?:\\.\\d{3})+,\\d{2}" +    // 1.234,56
             "|-?\\d{1,3}(?:,\\d{3})+\\.\\d{2}" +    // 1,234.56 (EN)
             "|-?\\d+,\\d{2}" +                       // 1234,56
-            "|-?\\d+\\.\\d{2})" +                    // 1234.56
-            "\\s*(?:€|EUR|EURO|EUROS)?"
+            "|-?\\d+\\.\\d{2}";                     // 1234.56
+
+    private static final Pattern AMOUNT_PATTERN = Pattern.compile(
+            "(" + AMOUNT_NUMBER + ")\\s*(?:€|EUR|EURO|EUROS)?"
     );
 
     /** Fechas DD/MM/YYYY DD-MM-YYYY DD.MM.YYYY DD/MM/YY YYYY-MM-DD. */
@@ -195,6 +197,16 @@ public class InvoiceFieldsExtractor {
             "|" +
             "\\b(\\d{4})[/.\\-](\\d{1,2})[/.\\-](\\d{1,2})\\b"
     );
+
+    /** APR — todos los formatos de fecha completos que entiende el lector. */
+    static final List<Pattern> DATE_TOKENS = List.of(
+            DATE_PATTERN, DATE_SPANISH_NAMED_PATTERN, DATE_SPANISH_ABBREV_PATTERN);
+
+    /** Convierte un fragmento encontrado con {@link #DATE_TOKENS} en fecha, o null. */
+    static LocalDate parseDateToken(String token) {
+        LocalDate d = parseFirstNumericDate(token);
+        return d != null ? d : parseFirstNamedDate(token);
+    }
 
     /** "21%", "21 %", "21,00 %", "0%". */
     private static final Pattern VAT_PCT_PATTERN = Pattern.compile(
@@ -493,6 +505,20 @@ public class InvoiceFieldsExtractor {
         if (document == null || document.pages().isEmpty()) {
             return List.of(extract("", null, originalBytes, own));
         }
+        List<ExtractionResult> results = new ArrayList<>();
+        for (LayoutDocument one : splitInvoices(document)) {
+            results.add(extractOne(one, originalBytes, own));
+        }
+        return results;
+    }
+
+    /** Campos de UNA factura ya separada con {@link #splitInvoices}. */
+    ExtractionResult extractOne(LayoutDocument one, byte[] originalBytes, OwnParty own) {
+        return extract(one.toPlainText(), one, originalBytes, own);
+    }
+
+    /** El documento de cada factura del PDF (él mismo si solo hay una). */
+    List<LayoutDocument> splitInvoices(LayoutDocument document) {
         // 1) Calcular marcador "Página X de Y" por página.
         Pattern marker = Pattern.compile(
                 "(?i)(?:p[áa]gina|page)\\s+(\\d+)\\s+(?:de|of)\\s+(\\d+)");
@@ -515,7 +541,7 @@ public class InvoiceFieldsExtractor {
         boolean anyMarker = false;
         for (int[] mk : pageMarkers) if (mk[1] > 0 && mk[2] > 0) { anyMarker = true; break; }
         if (!anyMarker) {
-            return List.of(extract(document.toPlainText(), document, originalBytes, own));
+            return List.of(document);
         }
         // 2) Agrupar páginas por marcador "Página 1 de N".
         List<List<Integer>> groups = new ArrayList<>();
@@ -528,15 +554,15 @@ public class InvoiceFieldsExtractor {
             current.add(mk[0]);
         }
         if (!current.isEmpty()) groups.add(current);
-        // 3) Para cada grupo, construir un LayoutDocument parcial y
-        //    correr la extracción individual.
-        List<ExtractionResult> results = new ArrayList<>();
+        // 3) Para cada grupo, construir un LayoutDocument parcial.
+        List<LayoutDocument> out = new ArrayList<>();
         for (List<Integer> g : groups) {
             LayoutDocument sub = new LayoutDocument();
             for (int idx : g) sub.addPage(document.pages().get(idx));
-            results.add(extract(sub.toPlainText(), sub, originalBytes, own));
+            if (document.fromOcr()) sub.markFromOcr();
+            out.add(sub);
         }
-        return results;
+        return out;
     }
 
     private ExtractionResult extract(String rawText, LayoutDocument layout, byte[] originalBytes, OwnParty own) {
@@ -2068,7 +2094,7 @@ public class InvoiceFieldsExtractor {
         return null;
     }
 
-    private LocalDate parseFirstNamedDate(String text) {
+    private static LocalDate parseFirstNamedDate(String text) {
         Matcher m = DATE_SPANISH_NAMED_PATTERN.matcher(text);
         if (m.find()) {
             try {
@@ -2084,7 +2110,7 @@ public class InvoiceFieldsExtractor {
     }
 
     /** PDF-EXTRACT-2: "24-mar.-2026" / "24 mar 26" → LocalDate. */
-    private LocalDate parseFirstAbbrevDate(String text) {
+    private static LocalDate parseFirstAbbrevDate(String text) {
         Matcher m = DATE_SPANISH_ABBREV_PATTERN.matcher(text);
         while (m.find()) {
             try {
@@ -2120,7 +2146,7 @@ public class InvoiceFieldsExtractor {
         return null;
     }
 
-    private LocalDate parseFirstNumericDate(String text) {
+    private static LocalDate parseFirstNumericDate(String text) {
         Matcher m = DATE_PATTERN.matcher(text);
         while (m.find()) {
             try {
@@ -2535,7 +2561,7 @@ public class InvoiceFieldsExtractor {
      * Heurística: el último separador (, o .) seguido de 2 cifras es el
      * decimal; el otro es separador de miles.
      */
-    private BigDecimal parseAmount(String raw) {
+    static BigDecimal parseAmount(String raw) {
         if (raw == null) return null;
         String s = raw.replace(" ", "").replace("€", "")
                 .replace("EUR", "").replace("EURO", "");
