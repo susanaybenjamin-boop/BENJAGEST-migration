@@ -115,6 +115,11 @@ git push origin develop
 git checkout feat/Benjamin
 ```
 
+- **`main` = lo que está en producción** (decisión de Benjamin, 2027-01-02).
+  `develop` reúne el trabajo, también lo no publicado. Tras cada
+  `gh release create`, y solo entonces, `main` avanza al commit de esa
+  versión (solo fast-forward, nunca `--force`):
+  `git fetch origin --tags && git push origin 'vX.Y.Z^{commit}:refs/heads/main'`
 - **Commits pequeños** "por si hay que revertir" (sus palabras).
 - **NUNCA** uses `--no-verify`, `--no-gpg-sign`, ni `--amend` en
   commits ya pusheados.
