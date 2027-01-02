@@ -7,7 +7,7 @@
 > - **❓ ¿Cuándo pasar a un programa de pago certificado?** Decisión de Benjamin (2026-10-21): BENJAGEST NO se terminará para VeriFactu ni factura electrónica; cuando sean obligatorios se contrata un programa certificado. Plan: cambiar en un **1 de enero** (no a mitad de ejercicio), con toda probabilidad el **1-ene-2028** si se confirma octubre de 2028. Antes, preparar la **exportación** de BENJAGEST (facturas, PDF, clientes, diario) y comprobar que el programa nuevo importa histórico. Hasta entonces: solo arreglos y que la contabilidad cuadre, sin funciones nuevas. Guardar copia de la BD y los PDF fuera del equipo (obligación de conservación).
 > - **❓ Correo de Google "has compartido datos con BENJAGEST" en cada login con Google.** Causa: la app OAuth (proyecto "My First Project", cliente "BENJAGEST" de escritorio, cuenta `benjagest2026@gmail.com`) está en estado **"Prueba"**, y "Publicar app" está desactivado porque faltan página principal, política de privacidad y dominio autorizado. BENJAGEST NO fuerza el consentimiento en el login (`prompt=select_account`; solo "Conectar Gmail/Calendar" usa `prompt=consent`). Decisión de Benjamin: dejarlo así y borrar el correo; se evita entrando con email + contraseña. Publicarla exigiría una web propia; no merece la pena salvo cambio de planes.
 
-> - **📋 Pendiente a 2027-01-01 (v0.1.93), sin empezar:**
+> - **📋 Pendiente a 2027-01-02 (v0.1.94), sin empezar:**
 >   - **Valores oficiales de 2027**: tramos RETA, bases de la SS e IRPF. Mientras no se carguen, usa los de 2026.
 >   - **Facturas de un año sin ejercicio** (p. ej. 2025): se guardan sin asiento y sin avisar.
 >   - **"Crear recurrente"** desde el aviso de Facturación o Compras: pone el total como base y le suma el 21 % de IVA.
@@ -18,13 +18,13 @@
 >   - **Inglés**: los nombres de los modelos y los errores del servidor salen solo en español.
 >   - **Lo hará Benjamin**: cerrar 2026 cuando la gestoría presente el 303 y el 130.
 
-> **2027-01-02 — UPD-AVISO — en `develop`, SIN publicar.** Aviso en pantalla mientras BENJAGEST se actualiza (4 pasos, sin botones ni X).
+> **Última actualización: 2027-01-02 — v0.1.94 — UPD-AVISO.** Publicada; pendiente de que Benjamin la instale. Aviso en pantalla mientras BENJAGEST se actualiza (4 pasos, sin botones ni X).
 >
 > - Diseño: [`2027-01-02-aviso-actualizacion-design.md`](superpowers/specs/2027-01-02-aviso-actualizacion-design.md).
 > - **Se verá por primera vez en la actualización SIGUIENTE a la versión que lo incluya**: lo lanza la versión que se cierra.
-> - **Verificado** con la app real contra un servicio y un instalador simulados: éxito con reapertura, fallo 1603 (EN), cierre bloqueado, sin robar el foco, segunda pantalla con otra escala. **Sin verificar**: una actualización real, y los mensajes de "reinicia" (3010) y "tarda demasiado" (20 min).
+> - **Verificado** con la app real contra un servicio y un instalador simulados: éxito con reapertura, fallo 1603 (EN), cierre bloqueado, sin robar el foco, segunda pantalla con otra escala. Repetido con el contenido del MSI 0.1.94, reabriendo su `BENJAGEST.exe`. **Sin verificar**: una actualización real, y los mensajes de "reinicia" (3010) y "tarda demasiado" (20 min).
 
-> **Última actualización: 2027-01-01 — v0.1.93 — FILTRO-ANIO.** Confirmada por Benjamin (*"todo correcto"*).
+> **Anterior: 2027-01-01 — v0.1.93 — FILTRO-ANIO.** Confirmada por Benjamin (*"todo correcto"*).
 >
 > - Ventas y Compras se abren en el año actual ("Limpiar" en Ventas vuelve a él). Nóminas y cuotas de la SS ya lo hacían y ganan "(todos)" (`/labor/payslips?year=0`).
 > - Al llegar desde un aviso o un indicador de pendientes (facturas vencidas, borradores, nóminas sin entregar...) la lista se abre en "(todos)": lo pendiente puede ser de años anteriores.
