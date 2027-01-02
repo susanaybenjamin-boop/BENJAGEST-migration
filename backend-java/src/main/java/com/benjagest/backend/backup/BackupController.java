@@ -29,8 +29,9 @@ public class BackupController {
     @PostMapping("/run")
     public Map<String, Object> runNow() {
         try {
-            var path = service.run();
-            return Map.of("ok", true, "file", path.toAbsolutePath().toString());
+            var result = service.runManual();
+            return Map.of("ok", true, "file", result.file().toAbsolutePath().toString(),
+                    "missing", String.join("\n", result.missingFolders()));
         } catch (IOException ex) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
                     "Backup falló: " + ex.getMessage());

@@ -45,6 +45,16 @@ public class BackupService {
     private static final Logger log = LoggerFactory.getLogger(BackupService.class);
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final int ROTATION_KEEP = 12;
+    /**
+     * BACKUP-FALTAN — marca en el nombre de una copia a la que le falta alguna
+     * carpeta de facturas. Va en el fichero (y no en memoria) para que se vea en
+     * la lista y para que el reintento siga tras reiniciar el equipo.
+     */
+    static final String INCOMPLETE = "-incompleta";
+    private static final String PART = ".part";
+    /** Con un intento cada 15 minutos: avisar tras una hora sin encontrarla. */
+    static final int ATTEMPTS_BEFORE_ALERT = 4;
+    private int failedAttempts;
 
     private final DataSource dataSource;
     private final Path backupDir;
@@ -84,10 +94,11 @@ public class BackupService {
     public void runScheduled() {
         long t0 = System.currentTimeMillis();
         try {
-            run();
             // SUPERV — la copia es lo unico irrecuperable: si falla y nadie se
             // entera, el daño se descubre el dia que hace falta la copia.
-            supervise("OK", null, System.currentTimeMillis() - t0);
+            // Si sale incompleta no se apunta nada aun: retryIfIncomplete()
+            // sigue intentandolo y avisa si no lo consigue.
+            if (run().complete()) supervise("OK", null, System.currentTimeMillis() - t0);
         } catch (Exception ex) {
             log.warn("BACKUP-LOCAL: fallo en backup semanal", ex);
             supervise("ERROR", ex.getClass().getSimpleName()
@@ -112,6 +123,10 @@ public class BackupService {
                     if (lastModified != null) {
                         java.time.Instant last = java.time.Instant.parse(lastModified);
                         long daysSince = java.time.Duration.between(last, java.time.Instant.now()).toDays();
+                        if (daysSince < 7 && isIncomplete(existing.get(0).filename())) {
+                            log.info("BACKUP-LOCAL: la ultima copia esta incompleta, se reintentara");
+                            return;
+                        }
                         if (daysSince < 7) {
                             log.info("BACKUP-LOCAL: backup reciente ({} días), no se lanza al arrancar", daysSince);
                             // SKIPPED, no OK: corrio y decidio no hacer nada. Marcarlo
@@ -124,8 +139,9 @@ public class BackupService {
                 }
                 log.info("BACKUP-LOCAL: backup vencido o inexistente, lanzando al arrancar...");
                 long t0 = System.currentTimeMillis();
-                run();
-                supervise("OK", "Backup de arranque", System.currentTimeMillis() - t0);
+                if (run().complete()) {
+                    supervise("OK", "Backup de arranque", System.currentTimeMillis() - t0);
+                }
             } catch (Exception ex) {
                 log.warn("BACKUP-LOCAL: fallo en backup de arranque", ex);
                 supervise("ERROR", ex.getClass().getSimpleName()
@@ -134,40 +150,129 @@ public class BackupService {
         });
     }
 
-    /** Disparable manualmente desde UI. Devuelve la ruta del zip generado. */
-    public Path run() throws IOException {
+    /**
+     * BACKUP-FALTAN — si a la última copia le faltan facturas, mira cada 15
+     * minutos si su carpeta ya está disponible y entonces la rehace entera.
+     *
+     * <p>Caso real (21 y 29-dic-2026): la copia salta en cuanto despierta el
+     * equipo y la carpeta de Google Drive todavía no está. Se hacía sin las 80
+     * facturas y se daba por buena. Se avisa al cabo de una hora, y no antes,
+     * porque lo normal es que la carpeta aparezca enseguida.
+     */
+    @Scheduled(initialDelayString = "${benjagest.backup.retry.initial-ms:300000}",
+            fixedDelayString = "${benjagest.backup.retry.every-ms:900000}")
+    public synchronized void retryIfIncomplete() {
+        try {
+            List<BackupInfo> existing = list();
+            if (existing.isEmpty() || !isIncomplete(existing.get(0).filename())) {
+                failedAttempts = 0;
+                return;
+            }
+            List<String> missing = new ArrayList<>();
+            for (CustomRoot root : customRoots()) {
+                if (!Files.isDirectory(root.path())) missing.add(root.path().toString());
+            }
+            if (missing.isEmpty()) {
+                long t0 = System.currentTimeMillis();
+                BackupResult result = run();
+                if (result.complete()) {
+                    supervise("OK", "Copia completada en un reintento", System.currentTimeMillis() - t0);
+                    return;
+                }
+                missing = result.missingFolders();
+            }
+            failedAttempts++;
+            log.warn("BACKUP-LOCAL: copia incompleta, intento {} sin encontrar {}", failedAttempts, missing);
+            if (failedAttempts == ATTEMPTS_BEFORE_ALERT) {
+                // El aviso de la campana admite 1000 caracteres: con rutas muy
+                // largas no cabria y se perderia sin que nadie lo supiera.
+                String folders = String.join(", ", missing);
+                if (folders.length() > 400) folders = folders.substring(0, 400) + "...";
+                supervise("ERROR", "la copia se ha guardado sin las facturas de "
+                        + folders
+                        + ", porque no se puede leer esa carpeta. Comprueba que existe y, si esta en la nube"
+                        + " (Google Drive, OneDrive, iCloud), que el programa esta abierto."
+                        + " BENJAGEST lo vuelve a intentar cada 15 minutos", 0);
+            }
+        } catch (Exception ex) {
+            log.warn("BACKUP-LOCAL: fallo reintentando la copia incompleta", ex);
+        }
+    }
+
+    /** Copia pedida a mano desde la UI: si sale entera, resuelve el aviso pendiente. */
+    public BackupResult runManual() throws IOException {
+        long t0 = System.currentTimeMillis();
+        BackupResult result = run();
+        if (result.complete()) supervise("OK", "Copia manual", System.currentTimeMillis() - t0);
+        return result;
+    }
+
+    /** Copia generada y carpetas de facturas que no se pudieron incluir. */
+    public record BackupResult(Path file, List<String> missingFolders) {
+        public boolean complete() { return missingFolders.isEmpty(); }
+    }
+
+    static boolean isIncomplete(String filename) {
+        return filename.contains(INCOMPLETE);
+    }
+
+    /**
+     * Genera la copia. Se escribe con nombre provisional y solo al terminar
+     * recibe el definitivo: una copia a medias no puede pasar por buena.
+     */
+    public synchronized BackupResult run() throws IOException {
         Files.createDirectories(backupDir);
         String stamp = LocalDate.now().format(STAMP);
-        Path zip = backupDir.resolve(stamp + ".zip");
-        // Si ya existe del mismo día (re-ejecución), sufijo con índice.
-        int suffix = 1;
-        while (Files.exists(zip)) {
-            zip = backupDir.resolve(stamp + "-" + suffix + ".zip");
-            suffix++;
+        List<BackupInfo> previous = list();
+        Path part = backupDir.resolve(stamp + ".zip" + PART);
+        List<String> missing = new ArrayList<>();
+        Path zip;
+        log.info("BACKUP-LOCAL: generando copia {}", stamp);
+        try {
+            try (OutputStream fos = Files.newOutputStream(part);
+                 ZipOutputStream zos = new ZipOutputStream(fos)) {
+                // 1) Dump SQL
+                zos.putNextEntry(new ZipEntry("benjagest-" + stamp + ".sql"));
+                try (BufferedWriter w = new BufferedWriter(
+                        new OutputStreamWriter(zos, StandardCharsets.UTF_8) {
+                            @Override public void close() throws IOException { /* no cerrar zip */ }
+                        })) {
+                    writeSqlDump(w);
+                    w.flush();
+                }
+                zos.closeEntry();
+                // 2) Carpeta facturas si existe
+                if (Files.isDirectory(facturasDir)) {
+                    addDirectoryToZip(facturasDir, "facturas/", zos);
+                }
+                // 3) Carpetas invoice_storage_root personalizadas de cada empresa
+                //    (pueden estar fuera de facturasDir, p.ej. Google Drive o NAS)
+                addCustomInvoiceRoots(zos, missing);
+            }
+            zip = freeName(stamp + (missing.isEmpty() ? "" : INCOMPLETE));
+            Files.move(part, zip);
+        } finally {
+            Files.deleteIfExists(part);
         }
-        log.info("BACKUP-LOCAL: generando {}", zip);
-        try (OutputStream fos = Files.newOutputStream(zip);
-             ZipOutputStream zos = new ZipOutputStream(fos)) {
-            // 1) Dump SQL
-            zos.putNextEntry(new ZipEntry("benjagest-" + stamp + ".sql"));
-            try (BufferedWriter w = new BufferedWriter(
-                    new OutputStreamWriter(zos, StandardCharsets.UTF_8) {
-                        @Override public void close() throws IOException { /* no cerrar zip */ }
-                    })) {
-                writeSqlDump(w);
-                w.flush();
-            }
-            zos.closeEntry();
-            // 2) Carpeta facturas si existe
-            if (Files.isDirectory(facturasDir)) {
-                addDirectoryToZip(facturasDir, "facturas/", zos);
-            }
-            // 3) Carpetas invoice_storage_root personalizadas de cada empresa
-            //    (pueden estar fuera de facturasDir, p.ej. Google Drive o NAS)
-            addCustomInvoiceRoots(zos);
+        // La copia entera sustituye a la incompleta que se estaba reintentando.
+        if (missing.isEmpty() && !previous.isEmpty() && isIncomplete(previous.get(0).filename())) {
+            Files.deleteIfExists(Paths.get(previous.get(0).fullPath()));
         }
         rotate();
-        log.info("BACKUP-LOCAL: backup completado {}", zip);
+        if (missing.isEmpty()) {
+            log.info("BACKUP-LOCAL: backup completado {}", zip);
+        } else {
+            log.warn("BACKUP-LOCAL: backup INCOMPLETO {} — faltan {}", zip, missing);
+        }
+        return new BackupResult(zip, List.copyOf(missing));
+    }
+
+    /** Si ya existe del mismo día (re-ejecución), sufijo con índice. */
+    private Path freeName(String base) {
+        Path zip = backupDir.resolve(base + ".zip");
+        for (int suffix = 1; Files.exists(zip); suffix++) {
+            zip = backupDir.resolve(base + "-" + suffix + ".zip");
+        }
         return zip;
     }
 
@@ -253,12 +358,20 @@ public class BackupService {
         }
     }
 
+    /**
+     * Conserva las últimas 12 completas y, aparte, las últimas 12 incompletas:
+     * las incompletas nunca empujan fuera a las que sí llevan las facturas.
+     */
     private void rotate() throws IOException {
         List<BackupInfo> all = list();
-        if (all.size() <= ROTATION_KEEP) return;
-        for (int i = ROTATION_KEEP; i < all.size(); i++) {
-            try { Files.deleteIfExists(Paths.get(all.get(i).fullPath())); }
-            catch (IOException ex) { log.warn("BACKUP-LOCAL: no se pudo borrar {}", all.get(i).filename()); }
+        for (boolean incomplete : new boolean[] {false, true}) {
+            all.stream()
+                    .filter(b -> isIncomplete(b.filename()) == incomplete)
+                    .skip(ROTATION_KEEP)
+                    .forEach(b -> {
+                        try { Files.deleteIfExists(Paths.get(b.fullPath())); }
+                        catch (IOException ex) { log.warn("BACKUP-LOCAL: no se pudo borrar {}", b.filename()); }
+                    });
         }
     }
 
@@ -357,30 +470,46 @@ public class BackupService {
      * "facturas-custom/{companyId}/…". Así los backups capturan facturas
      * almacenadas en Google Drive, NAS u otras rutas externas.
      */
-    private void addCustomInvoiceRoots(ZipOutputStream zos) {
+    private void addCustomInvoiceRoots(ZipOutputStream zos, List<String> missing) throws IOException {
+        for (CustomRoot root : customRoots()) {
+            if (!Files.isDirectory(root.path())) {
+                log.warn("BACKUP-LOCAL: invoice_storage_root no encontrado para empresa {}: {}",
+                        root.companyId(), root.path());
+                missing.add(root.path().toString());
+                continue;
+            }
+            log.info("BACKUP-LOCAL: añadiendo carpeta personalizada de empresa {} → {}",
+                    root.companyId(), root.path());
+            try {
+                addDirectoryToZip(root.path(), "facturas-custom/" + root.companyId() + "/", zos);
+            } catch (IOException | java.io.UncheckedIOException ex) {
+                log.warn("BACKUP-LOCAL: no se pudo leer entera la carpeta {}", root.path(), ex);
+                missing.add(root.path().toString());
+            }
+        }
+    }
+
+    private record CustomRoot(String companyId, Path path) {}
+
+    /** Carpetas de facturas que cada empresa tiene fuera de {@code facturasDir}. */
+    private List<CustomRoot> customRoots() throws IOException {
+        List<CustomRoot> roots = new ArrayList<>();
         try (var conn = dataSource.getConnection();
              Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery(
                      "SELECT id, invoice_storage_root FROM companies" +
                      " WHERE invoice_storage_root IS NOT NULL AND invoice_storage_root <> ''")) {
             while (rs.next()) {
-                String companyId = rs.getString(1);
-                String customRootStr = rs.getString(2);
-                Path customRoot = Paths.get(customRootStr).normalize();
-                Path normalFacuras = facturasDir.normalize();
+                Path path = Paths.get(rs.getString(2)).normalize();
                 // Si la ruta ya está dentro de facturasDir la cubrimos en el paso 2
-                if (customRoot.startsWith(normalFacuras)) continue;
-                if (!Files.isDirectory(customRoot)) {
-                    log.warn("BACKUP-LOCAL: invoice_storage_root no encontrado para empresa {}: {}", companyId, customRoot);
-                    continue;
+                if (!path.startsWith(facturasDir.normalize())) {
+                    roots.add(new CustomRoot(rs.getString(1), path));
                 }
-                String prefix = "facturas-custom/" + companyId + "/";
-                log.info("BACKUP-LOCAL: añadiendo carpeta personalizada de empresa {} → {}", companyId, customRoot);
-                addDirectoryToZip(customRoot, prefix, zos);
             }
-        } catch (Exception ex) {
-            log.warn("BACKUP-LOCAL: no se pudieron incluir carpetas personalizadas de facturas", ex);
+        } catch (java.sql.SQLException ex) {
+            throw new IOException("No se pudieron leer las carpetas de facturas", ex);
         }
+        return roots;
     }
 
     private void addDirectoryToZip(Path root, String prefix, ZipOutputStream zos) throws IOException {

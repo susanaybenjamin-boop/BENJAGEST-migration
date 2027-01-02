@@ -3045,6 +3045,7 @@ public class SettingsScreen extends ScreenBase {
         Label sectionTitle = label(t("settings.backup.section"), "settings-section-title");
         Label hint = new Label(t("settings.backup.hint"));
         hint.setWrapText(true);
+        hint.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE); // que no se corte con "..."
         hint.getStyleClass().add("settings-hint");
 
         TableView<com.benjagest.ui.service.AltaApiClient.BackupInfoEntry> table = new TableView<>();
@@ -3148,13 +3149,21 @@ public class SettingsScreen extends ScreenBase {
     }
 
     private void runBackupNow(Runnable onDone) {
-        Task<String> task = new Task<>() {
+        Task<com.benjagest.ui.service.AltaApiClient.BackupRun> task = new Task<>() {
             @Override
-            protected String call() throws Exception { return altaApiClient.runBackupNow(); }
+            protected com.benjagest.ui.service.AltaApiClient.BackupRun call() throws Exception {
+                return altaApiClient.runBackupNow();
+            }
         };
         task.setOnSucceeded(ev -> {
-            showInfo(t("settings.backup.run.ok"),
-                    t("settings.backup.run.ok.body") + "\n" + task.getValue());
+            var run = task.getValue();
+            if (run.missing() == null || run.missing().isBlank()) {
+                showInfo(t("settings.backup.run.ok"),
+                        t("settings.backup.run.ok.body") + "\n" + run.file());
+            } else {
+                showError(t("settings.backup.run.incomplete"),
+                        t("settings.backup.run.incomplete.body").replace("{folders}", run.missing()));
+            }
             onDone.run();
         });
         task.setOnFailed(ev -> showError(t("settings.backup.run.fail"),

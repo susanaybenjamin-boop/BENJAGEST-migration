@@ -3145,13 +3145,16 @@ public class AltaApiClient {
         return out;
     }
 
-    public String runBackupNow() throws IOException, InterruptedException {
+    /** Copia creada; {@code missing} = carpetas de facturas que no se pudieron incluir (vacío si está entera). */
+    public record BackupRun(String file, String missing) {}
+
+    public BackupRun runBackupNow() throws IOException, InterruptedException {
         HttpResponse<String> r = send(req(baseUrl + "/system/backup/run")
                 .POST(java.net.http.HttpRequest.BodyPublishers.noBody()));
         if (r.statusCode() < 200 || r.statusCode() >= 300) {
             throw new IOException("HTTP " + r.statusCode() + ": " + r.body());
         }
-        return textField(r.body(), "file");
+        return new BackupRun(textField(r.body(), "file"), textField(r.body(), "missing"));
     }
 
     /** Purga carpetas de ficheros de empresas que ya no están en la BD. Devuelve cuántas borró. */
